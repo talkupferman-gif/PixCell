@@ -1,0 +1,137 @@
+"""Slurm entry point for registered box detectors."""
+
+import argparse
+import hashlib
+import json
+import traceback
+from pathlib import Path
+
+import openslide
+
+from box_windows import infer, slide_window, windows
+from cellfinder import FAMILIES, REVISION, PREPROCESS
+
+
+def digest(path):
+    with open(path, "rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def reviewed_windows(tile):
+    for window in windows(tile["rect"]):
+        x, y, w, h = window
+        labels = []
+        clipped = []
+        for a, b, c, d in tile["boxes"]:
+            if a < x + w and b < y + h and c > x and d > y:
+                if a < x or b < y or c > x + w or d > y + h:
+                    clipped.append(
+                        [max(0, a - x), max(0, b - y), min(w, c - x), min(h, d - y)]
+                    )
+                    continue
+                labels.append([a - x, b - y, c - x, d - y])
+        yield window, labels, clipped
+
+
+def run(directory):
+    config = json.loads((directory / "config.json").read_text())
+    output = directory / "output"
+    output.mkdir(exist_ok=True)
+    checkpoint = Path(config["checkpoint"])
+    sha = digest(checkpoint)
+    if config.get("sha256") and sha != config["sha256"]:
+        raise ValueError("Registered checkpoint digest changed")
+    detector = FAMILIES[config["family"]](config["runtime"], checkpoint)
+    provenance = dict(
+        sha256=sha,
+        code_revision=REVISION,
+        preprocessing=PREPROCESS,
+        window=1024,
+        stride=768,
+        scale=1,
+        score_floor=0.05,
+    )
+    (output / "provenance.json").write_text(json.dumps(provenance))
+    action = config["action"]
+    if action == "register":
+        result = dict(
+            kind="train",
+            architecture=config["family"],
+            name=config["name"],
+            checkpoint=str(checkpoint),
+            metrics=provenance,
+        )
+    elif action == "cellfinder_detect":
+        if config.get("resume_database") and not (output / "boxes.sqlite").exists():
+            import sqlite3
+            from contextlib import closing
+
+            source = Path(config["resume_database"]).resolve().as_uri() + "?mode=ro"
+            with (
+                closing(sqlite3.connect(source, uri=True)) as old,
+                closing(sqlite3.connect(output / "boxes.sqlite")) as new,
+            ):
+                old.backup(new)
+        with openslide.OpenSlide(config["slide"]) as slide:
+            infer(slide, detector, config["tiles"], output / "boxes.sqlite")
+        result = dict(
+            kind="cascade_predict", action=action, path=str(output / "boxes.sqlite")
+        )
+    elif action == "cellfinder_train":
+        from box_evaluation import evaluate
+
+        baseline = evaluate(detector, config["snapshot"], output / "parent")
+        optimizer = detector.optimizer(config["lr"])
+        for epoch in range(config["epochs"]):
+            count = 0
+            positives = 0
+            for tile in config["snapshot"]:
+                if tile["split"] != "train":
+                    continue
+                with openslide.OpenSlide(tile["slide"]) as slide:
+                    for window, labels, clipped in reviewed_windows(tile):
+                        loss = detector.train_step(
+                            slide_window(slide, window), labels, optimizer, clipped
+                        )
+                        count += 1
+                        positives += len(labels)
+            if not positives:
+                raise ValueError(
+                    "No fully contained training boxes in eligible reviewed windows"
+                )
+            print(f"epoch={epoch + 1} windows={count} last_loss={loss:.6f}", flush=True)
+        child = output / "cellfinder.pt"
+        detector.save(child)
+        del optimizer, detector
+        reloaded = FAMILIES[config["family"]](config["runtime"], child)
+        evaluated = evaluate(reloaded, config["snapshot"], output / "child")
+        result = dict(
+            kind="train",
+            architecture=config["family"],
+            name=config["name"],
+            parent_model_id=config["model_id"],
+            checkpoint=str(child),
+            metrics={
+                **provenance,
+                "sha256": digest(child),
+                "training_job": directory.name,
+                "dataset_id": config.get("dataset_id"),
+                "parent_validation": baseline,
+                "validation": evaluated,
+            },
+        )
+    else:
+        raise ValueError("Unknown box detector action")
+    (directory / "result.json").write_text(json.dumps(result))
+    (directory / "done").touch()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--job-dir", type=Path, required=True)
+    directory = parser.parse_args().job_dir.resolve()
+    try:
+        run(directory)
+    except Exception:
+        (directory / "error").write_text(traceback.format_exc())
+        raise

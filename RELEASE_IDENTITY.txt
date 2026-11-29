@@ -1,0 +1,5 @@
+﻿RELEASE=2026-11-26-editors-r1
+FRONTEND_ASSET=index-BeTcMgK-.js
+FRONTEND_CSS=index-DxgEyrFA.css
+SOURCE_PATH=/ems/elsc-labs/habib-n/tal.kupferman/Project_Annotation_Platform/.releases/2026-11-26-editors-r1
+CAPTURED_AT=2026-11-29

@@ -1,0 +1,16 @@
+# Pilot defaults. Use mode: 2d and window: 1 for the controlled 2D candidate.
+# Use mode: 3d for anisotropic convolutions with the same data/loss contract.
+mode: 2.5d
+window: 5
+patch_size: 128
+context_scale: 4
+width: 24
+queries: 32
+batch_size: 1
+epochs: 100
+samples_per_stack: 40
+val_samples_per_stack: 10
+lr: 0.0003
+seed: 0
+connectivity_weight: 0.5
+association_weight: 0.1

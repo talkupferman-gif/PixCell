@@ -1,0 +1,123 @@
+from __future__ import annotations
+
+from functools import lru_cache
+from pathlib import Path
+from typing import Any
+
+import yaml
+from pydantic import BaseModel, Field
+from pydantic_settings import BaseSettings
+
+
+ROOT = Path(__file__).resolve().parents[2]
+
+
+class AppCfg(BaseModel):
+    name: str = "AstroSeg Annotator"
+    secret_key: str = "change-me"
+    public_base_url: str = "http://127.0.0.1:8080"
+    frontend_dist: Path | None = None
+    allowed_clients: list[str] = Field(default_factory=list)
+    cors_origins: list[str] = Field(default_factory=lambda: ["http://127.0.0.1:5173"])
+
+
+class DatabaseCfg(BaseModel):
+    url: str = f"sqlite:///{ROOT / 'var' / 'annotator.db'}"
+
+
+class StorageCfg(BaseModel):
+    root: str = str(ROOT / "var" / "storage")
+    tile_cache_mb: int = 512
+    slide_handle_limit: int = 8
+
+
+class SourceCfg(BaseModel):
+    permitted_roots: list[str] = Field(
+        default_factory=lambda: [str(ROOT / "data" / "fixtures")]
+    )
+
+
+class AuthCfg(BaseModel):
+    self_service_project_id: str | None = None
+    session_hours: int = 168
+    bootstrap_admin_user: str = "admin"
+    bootstrap_admin_password: str = "change-me"
+
+
+class SchedulerCfg(BaseModel):
+    adapter: str = "local"
+    submit_job_path: str = (
+        "/ems/elsc-labs/habib-n/Shared/lab-tools/cluster/submit_job.py"
+    )
+    default_partition: str = "gpu.q"
+    default_gres: str = "gpu:1"
+    cpu_partition: str = "elscn.q"
+    cpu_time: str = "00:30:00"
+    gpu_time: str = "04:00:00"
+    python_env: str = ""
+    astroseg_path: str = "/ems/elsc-labs/habib-n/tal.kupferman/AstroSeg"
+
+
+class AstroSegCfg(BaseModel):
+    detector_model_root: Path | None = None
+    package_path: str = str(ROOT.parent / "AstroSeg")
+
+
+class Settings(BaseSettings):
+    app: AppCfg = Field(default_factory=AppCfg)
+    database: DatabaseCfg = Field(default_factory=DatabaseCfg)
+    storage: StorageCfg = Field(default_factory=StorageCfg)
+    source: SourceCfg = Field(default_factory=SourceCfg)
+    auth: AuthCfg = Field(default_factory=AuthCfg)
+    scheduler: SchedulerCfg = Field(default_factory=SchedulerCfg)
+    astroseg: AstroSegCfg = Field(default_factory=AstroSegCfg)
+
+    @property
+    def storage_root(self) -> Path:
+        return Path(self.storage.root).resolve()
+
+    def permitted_roots(self) -> list[Path]:
+        return [Path(p).resolve() for p in self.source.permitted_roots]
+
+
+def _load_yaml(path: Path) -> dict[str, Any]:
+    if not path.is_file():
+        return {}
+    with path.open("r", encoding="utf-8") as fh:
+        data = yaml.safe_load(fh) or {}
+    if not isinstance(data, dict):
+        raise ValueError(f"Config must be a mapping: {path}")
+    return data
+
+
+_settings_override: Settings | None = None
+
+
+def set_settings_override(settings: Settings | None) -> None:
+    """Test/helper hook so importers of get_settings see the override."""
+    global _settings_override
+    _settings_override = settings
+    get_settings.cache_clear()
+
+
+@lru_cache
+def get_settings() -> Settings:
+    if _settings_override is not None:
+        return _settings_override
+    import os
+
+    explicit = os.environ.get("ANNOTATOR_CONFIG")
+    if explicit:
+        path = Path(explicit).expanduser().resolve()
+        if not path.is_file():
+            raise FileNotFoundError(path)
+        return Settings(**_load_yaml(path))
+    for candidate in (
+        Path(ROOT / "configs" / "config.yaml"),
+        Path(ROOT / "config.yaml"),
+        Path.cwd() / "configs" / "config.yaml",
+    ):
+        raw = _load_yaml(candidate)
+        if raw:
+            return Settings(**raw)
+    return Settings()

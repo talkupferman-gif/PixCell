@@ -1,0 +1,217 @@
+from __future__ import annotations
+
+import json
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+from sqlalchemy.orm import Session
+
+from annotator_platform.config import get_settings
+from annotator_platform.db.models import Job, JobStatus, ModelRegistry, SuggestionSet
+from annotator_platform.scheduler.base import get_scheduler
+
+MISSING_COMPLETION = "Scheduler finished without a validated worker completion marker"
+
+
+def create_and_submit_job(
+    db: Session,
+    *,
+    project_id: str,
+    kind: str,
+    config: dict[str, Any],
+    user_id: str,
+    command: list[str],
+    resources: dict[str, Any] | None = None,
+) -> Job:
+    settings = get_settings()
+    if settings.scheduler.adapter == "slurm":
+        resources = {"cpu_only": kind == "dataset"}
+        if kind == "train" and settings.scheduler.default_gres:
+            config = {**config, "require_cuda": True}
+    job = Job(
+        project_id=project_id,
+        kind=kind,
+        status=JobStatus.waiting,
+        config_json=json.dumps(config),
+        created_by=user_id,
+    )
+    db.add(job)
+    db.commit()
+    db.refresh(job)
+
+    workdir = settings.storage_root / "jobs" / job.id
+    workdir.mkdir(parents=True, exist_ok=True)
+    (workdir / "config.json").write_text(json.dumps(config, indent=2), encoding="utf-8")
+
+    import sys
+
+    executable = settings.scheduler.python_env or sys.executable
+    if Path(executable).is_dir():
+        executable = str(Path(executable) / "bin" / "python")
+    command = [executable, *command[1:]]
+    scheduler = get_scheduler()
+    try:
+        result = scheduler.submit(job.id, command, workdir, resources or {})
+    except Exception as exc:
+        job.status = JobStatus.failed
+        job.error_message = str(exc)
+        db.commit()
+        return job
+    job.scheduler_id = result.scheduler_id
+    job.log_path = result.log_path
+    job.output_path = str(workdir / "output")
+    job.status = JobStatus.queued
+    job.updated_at = datetime.utcnow()
+    db.commit()
+    db.refresh(job)
+    return job
+
+
+def _refresh_job_status(db: Session, job: Job) -> Job:
+    if job.status in {JobStatus.completed, JobStatus.canceled}:
+        return job
+    if not job.scheduler_id:
+        return job
+    workdir = Path(job.output_path).parent if job.output_path else None
+    ready = workdir and (workdir / "done").is_file() and (workdir / "result.json").is_file()
+    if job.status == JobStatus.failed and not (ready and job.error_message == MISSING_COMPLETION):
+        return job
+    if ready:
+        try:
+            result = json.loads((workdir / "result.json").read_text())
+            existing = json.loads(job.config_json)
+            if not existing.get("_result_registered"):
+                if result["kind"] == "train":
+                    register_model(
+                        db,
+                        name=result["name"],
+                        checkpoint_path=result["checkpoint"],
+                        project_id=job.project_id,
+                        snapshot_id=result.get("snapshot_id"),
+                        architecture=result["architecture"],
+                        parent_model_id=result.get("parent_model_id"),
+                        metrics=result.get("metrics"),
+                    )
+                elif result["kind"] == "predict":
+                    attach_suggestions(
+                        db,
+                        stack_id=result["stack_id"],
+                        model_id=result["model_id"],
+                        path=result["path"],
+                        job_id=job.id,
+                    )
+                elif result["kind"] == "predict_regions":
+                    for path in result["paths"]:
+                        attach_suggestions(
+                            db,
+                            stack_id=result["stack_id"],
+                            model_id=result["model_id"],
+                            path=path,
+                            job_id=job.id,
+                        )
+                elif result["kind"] in {"dataset", "pseudo_labels", "cascade_predict"}:
+                    pass
+                else:
+                    raise ValueError("Unknown result kind")
+                existing["_result_registered"] = True
+                job.config_json = json.dumps(existing)
+            job.status = JobStatus.completed
+            job.progress = 1.0
+            job.error_message = None
+        except Exception as exc:
+            job.status = JobStatus.failed
+            job.error_message = "Invalid worker result: " + str(exc)
+        job.finished_at = datetime.utcnow()
+    elif workdir and (workdir / "error").is_file():
+        job.status = JobStatus.failed
+        job.error_message = (workdir / "error").read_text(encoding="utf-8")[:4000]
+        job.finished_at = datetime.utcnow()
+    else:
+        st = get_scheduler().status(job.scheduler_id)
+        if st in {"queued", "running"}:
+            job.status = JobStatus(st)
+        elif st in {"failed", "canceled"}:
+            job.status = JobStatus.failed if st == "failed" else JobStatus.canceled
+            job.error_message = "Scheduler reported " + st
+            job.finished_at = datetime.utcnow()
+        elif st == "completed":
+            # Slurm accounting can report success before EMS directory caches
+            # on the API node show the worker's validated result.
+            now = datetime.utcnow()
+            config = json.loads(job.config_json)
+            first_seen = config.get("_scheduler_completed_at")
+            if first_seen is None:
+                config["_scheduler_completed_at"] = now.isoformat()
+                job.config_json = json.dumps(config)
+            elif (now - datetime.fromisoformat(first_seen)).total_seconds() >= 60:
+                job.status = JobStatus.failed
+                job.error_message = MISSING_COMPLETION
+                job.finished_at = now
+    job.updated_at = datetime.utcnow()
+    db.commit()
+    db.refresh(job)
+    return job
+
+
+def cancel_job(db: Session, job: Job) -> Job:
+    if job.scheduler_id:
+        get_scheduler().cancel(job.scheduler_id)
+    job.status = JobStatus.canceled
+    job.finished_at = datetime.utcnow()
+    job.updated_at = datetime.utcnow()
+    db.commit()
+    db.refresh(job)
+    return job
+
+
+def register_model(
+    db: Session,
+    *,
+    name: str,
+    checkpoint_path: str,
+    project_id: str | None = None,
+    parent_model_id: str | None = None,
+    snapshot_id: str | None = None,
+    architecture: str = "volume",
+    metrics: dict | None = None,
+    grade_policy: dict | None = None,
+) -> ModelRegistry:
+    model = ModelRegistry(
+        project_id=project_id,
+        name=name,
+        architecture=architecture,
+        checkpoint_format="cellfinder-v1.2" if architecture == "cellfinder-v1.2" else "astroseg-volume-v1",
+        checkpoint_path=checkpoint_path,
+        parent_model_id=parent_model_id,
+        snapshot_id=snapshot_id,
+        metrics_json=json.dumps(metrics or {}),
+        grade_policy_json=json.dumps(grade_policy or {}),
+    )
+    db.add(model)
+    db.flush()
+    db.refresh(model)
+    return model
+
+
+def attach_suggestions(
+    db: Session,
+    *,
+    stack_id: str,
+    model_id: str,
+    path: str,
+    job_id: str | None = None,
+) -> SuggestionSet:
+    s = SuggestionSet(stack_id=stack_id, model_id=model_id, path=path, job_id=job_id)
+    db.add(s)
+    db.flush()
+    db.refresh(s)
+    return s
+
+
+def refresh_job_status(db, job):
+    from .locking import stack_lock
+
+    with stack_lock("job:" + job.id):
+        db.expire(job)
+        return _refresh_job_status(db, job)

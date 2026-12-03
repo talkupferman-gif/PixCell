@@ -78,28 +78,33 @@ only, set `ANNOTATOR_ALLOW_INSECURE_DEFAULTS=1`.
 Each version lives in its own `.releases/NAME` folder and `current` links to the
 live one, so a new version never overwrites the previous one.
 
-1. Clone the new version into `.releases/NAME`, create its `venv`, and install
-   `platform` and `astroseg` into it.
+1. Unpack the new version into `.releases/NAME` with LF line endings (on Windows,
+   `git -c core.autocrlf=false archive`), and make `platform/scripts/*.sh`
+   executable. Copy the previous release's `venv/bin/python` wrapper and change
+   its `PYTHONPATH` to `.releases/NAME`; it runs the shared interpreter in
+   `.releases/2026-11-12-r1/venv`.
 2. Back up the database, which is safe even while the service runs:
-   `current/venv/bin/python -c "import sqlite3; sqlite3.connect('.pilot/annotator.db').backup(sqlite3.connect('.pilot/annotator.db.bak'))"`
+   `current/venv/bin/python -c "import sqlite3; sqlite3.connect('.pilot/annotator.db').backup(sqlite3.connect('.pilot/backups/annotator-DATE.db'))"`
 3. Try it on a copy first. Create `.pilot-staging` with copies of `config.yaml`,
    `bind-host` if present, and the database backup. In that `config.yaml`:
    - point `database.url` at the copied database and `storage.root` at an empty
      or copied folder, so staging edits never reach live data;
-   - point `app.frontend_dist`, `scheduler.python_env` and
-     `astroseg.package_path` at `.releases/NAME` (they hold absolute release paths);
+   - point `app.frontend_dist` at `.releases/NAME`;
    - add `auth.site_admins`.
 
+   `scheduler.python_env` and `astroseg.package_path` choose the code that
+   training and prediction jobs run, which can be a different release; change
+   them only when the new version changes the models.
    Write a free port such as `18781` into `.pilot-staging/port`, then submit it:
    `PILOT_STATE=.pilot-staging .releases/NAME/platform/scripts/start_pilot.sh`.
    Tunnel to that port, test, then `scancel "$(cat .pilot-staging/service.job)"`
    and close the tunnel.
-4. Go live: `scancel "$(cat .pilot/service.job)"`, update the same three release
-   paths and `auth.site_admins` in `.pilot/config.yaml`, run
-   `ln -sfn .releases/NAME current`, then start the pilot as usual.
-5. To roll back, stop the job, restore the previous release paths in
-   `.pilot/config.yaml`, link `current` to the previous release, and start again.
-   The database schema is unchanged, so the previous release reads it as is.
+4. Go live: back up `.pilot/config.yaml`, make the same changes in it, run
+   `scancel "$(cat .pilot/service.job)"` and `ln -sfn "$PWD/.releases/NAME" current`,
+   then start the pilot as usual.
+5. To roll back, stop the job, restore the `.pilot/config.yaml` backup, link
+   `current` to the previous release, and start again. The database schema is
+   unchanged, so the previous release reads it as is.
 
 ## Pilot operation
 

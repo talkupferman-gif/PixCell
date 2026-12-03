@@ -13,9 +13,11 @@ export default function TrainPage() {
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
-  const [detectors,setDetectors]=useState<{id:string;name:string}[]>([]);
+  const [detectors,setDetectors]=useState<{id:string;name:string;architecture:string;label?:string;metrics?:any}[]>([]);
+  const [families,setFamilies]=useState<{id:string;label:string;coco_seed:boolean}[]>([]);
   const [parent,setParent]=useState("");
   const [name,setName]=useState("");
+  const [lr,setLr]=useState(0.00002);
   const [epochs,setEpochs]=useState(3);
   const [sets,setSets]=useState<{id:string;created:number}[]>([]);
   const [dataset,setDataset]=useState("");
@@ -31,6 +33,7 @@ export default function TrainPage() {
     setJobs(j);
     const catalog=await api(`/api/projects/${projectId}/box-detectors`);
     setDetectors(catalog.models);
+    setFamilies(catalog.families ?? []);
     setSets(await api(`/api/projects/${projectId}/box-datasets`));
   }
 
@@ -54,7 +57,7 @@ export default function TrainPage() {
         body: JSON.stringify({
           tile_ids: parent && dataset ? [] : [...selectedTiles],
           val_fraction: valFraction,
-          ...(parent?{model_id:parent,name,epochs,dataset_id:dataset||undefined}:{}),
+          ...(parent?{model_id:parent,family:detectors.find(m=>m.id===parent)?.architecture,name,epochs,lr,dataset_id:dataset||undefined}:{}),
         }),
       });
       setStatus(`Detector job ${res.id} · ${res.status}`);
@@ -115,12 +118,15 @@ export default function TrainPage() {
         <section className="card" style={{ display: "grid", gap: 8 }}>
           <h3>Train detector (Model 1)</h3>
           <label>Starting model <select value={parent} onChange={e=>setParent(e.target.value)}><option value="">Cascade from scratch</option>
-            {detectors.map(m=><option key={m.id} value={m.id}>{m.name}</option>)}</select></label>
-          {parent && <><label>New version name <input value={name} onChange={e=>setName(e.target.value)}/></label>
+            {detectors.map(m=><option key={m.id} value={m.id}>{m.name} · {m.label ?? m.architecture}</option>)}</select></label>
+          {parent && <><p className="help">Fine-tunes the {families.find(f=>f.id===detectors.find(m=>m.id===parent)?.architecture)?.label ?? "selected"} family; the new version stays in that family.
+              {families.find(f=>f.id===detectors.find(m=>m.id===parent)?.architecture)?.coco_seed && detectors.find(m=>m.id===parent)?.metrics?.seed ? " This seed was trained on COCO classes, so it is a starting point rather than an astrocyte detector." : ""}</p>
+            <label>New version name <input value={name} onChange={e=>setName(e.target.value)}/></label>
             <label>Epochs <input type="number" min="1" max="500" value={epochs} onChange={e=>setEpochs(Number(e.target.value))}/></label>
+            <label>Learning rate <input type="number" min="0.00000001" max="0.01" step="any" value={lr} onChange={e=>setLr(Number(e.target.value))}/></label>
             <label>Training data <select value={dataset} onChange={e=>setDataset(e.target.value)}><option value="">Freeze selected complete tiles</option>
               {sets.map(s=><option value={s.id} key={s.id}>{new Date(s.created*1000).toLocaleString()} · {s.id.slice(0,8)}</option>)}</select></label>
-            <p>CellFinder uses the donor and split assigned in stack setup.</p></>}
+            <p>Detector training uses the donor and split assigned in stack setup.</p></>}
           <p className="help">Select complete box tiles.</p>
           {(!parent || !dataset) && tiles.map((t) => (
             <label key={t.id} style={{ display: "flex", gap: 8, alignItems: "center" }}>

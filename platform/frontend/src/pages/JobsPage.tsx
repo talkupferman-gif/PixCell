@@ -17,6 +17,7 @@ export default function JobsPage() {
   async function submit(path:string,body:any){try{setError('');await api(path,{method:'POST',body:JSON.stringify(body)});await refresh();}catch(e:any){setError(e.message||String(e));}}
   const [unlabeled,setUnlabeled]=useState(''),[parent,setParent]=useState(''),[epochs,setEpochs]=useState(100),[width,setWidth]=useState(24),[queries,setQueries]=useState(32);
 
+  const volumeModels = models.filter(m=>m.checkpoint_format==="astroseg-volume-v1" && !["cellfinder-v1.2","bbbc-yolov5","yolo11","rtdetr","rfdetr-small"].includes(m.architecture));
   async function refresh() {
     setJobs(await api(`/api/projects/${projectId}/jobs`));
     setModels(await api(`/api/projects/${projectId}/models`));
@@ -51,7 +52,7 @@ export default function JobsPage() {
       <Link to={`/projects/${projectId}`}>← Project</Link>
       <h2>Jobs, models, experiments</h2>
       <DatasetWizard projectId={projectId!} onSubmitted={refresh}/>
-      <section className="card"><h3>Prediction and pseudo-labels</h3><select value={predictionModel} onChange={e=>setPredictionModel(e.target.value)}><option value="">Choose model</option>{models.map(m=><option key={m.id} value={m.id}>{m.name}</option>)}</select><input placeholder="Target stack ID" value={targetStack} onChange={e=>setTargetStack(e.target.value)}/><input placeholder="Reviewed stack manifest.json in storage" value={manifest} onChange={e=>setManifest(e.target.value)}/><input placeholder="Optional region IDs, comma-separated; empty means full stack" value={regionIds} onChange={e=>setRegionIds(e.target.value)}/><input placeholder="Optional validation calibration.json (required for persistent pseudo-labels)" value={calibration} onChange={e=>setCalibration(e.target.value)}/><button disabled={!predictionModel||!manifest||!targetStack} onClick={()=>submit(`/api/projects/${projectId}/jobs/predict`,{model_id:predictionModel,stack_id:targetStack,manifest_json:manifest,calibration:calibration||null,scope:regionIds?'work_regions':'stack',work_region_ids:regionIds.split(',').map(v=>v.trim()).filter(Boolean)})}>Queue prediction suggestions</button><button disabled={!predictionModel||!unlabeled||!calibration} onClick={()=>submit(`/api/projects/${projectId}/jobs/pseudo-labels`,{model_id:predictionModel,dataset_json:unlabeled,confidence:.9,calibration})}>Generate versioned pseudo-label dataset</button></section>
+      <section className="card"><h3>Prediction and pseudo-labels</h3><select value={predictionModel} onChange={e=>setPredictionModel(e.target.value)}><option value="">Choose model</option>{volumeModels.map(m=><option key={m.id} value={m.id}>{m.name}</option>)}</select><input placeholder="Target stack ID" value={targetStack} onChange={e=>setTargetStack(e.target.value)}/><input placeholder="Reviewed stack manifest.json in storage" value={manifest} onChange={e=>setManifest(e.target.value)}/><input placeholder="Optional region IDs, comma-separated; empty means full stack" value={regionIds} onChange={e=>setRegionIds(e.target.value)}/><input placeholder="Optional validation calibration.json (required for persistent pseudo-labels)" value={calibration} onChange={e=>setCalibration(e.target.value)}/><button disabled={!predictionModel||!manifest||!targetStack} onClick={()=>submit(`/api/projects/${projectId}/jobs/predict`,{model_id:predictionModel,stack_id:targetStack,manifest_json:manifest,calibration:calibration||null,scope:regionIds?'work_regions':'stack',work_region_ids:regionIds.split(',').map(v=>v.trim()).filter(Boolean)})}>Queue prediction suggestions</button><button disabled={!predictionModel||!unlabeled||!calibration} onClick={()=>submit(`/api/projects/${projectId}/jobs/pseudo-labels`,{model_id:predictionModel,dataset_json:unlabeled,confidence:.9,calibration})}>Generate versioned pseudo-label dataset</button></section>
 
       <section className="card" style={{ display: "grid", gap: "0.5rem", maxWidth: 640 }}>
         <h3>Train AstroSeg (frozen snapshot)</h3>
@@ -72,7 +73,7 @@ export default function JobsPage() {
         {error && <p role="alert">{error}</p>}
         <label>Epochs<input type="number" min="1" value={epochs} onChange={e=>setEpochs(+e.target.value)}/></label>
         <label>Width<input type="number" min="4" value={width} onChange={e=>setWidth(+e.target.value)}/></label><label>Queries<input type="number" min="1" value={queries} onChange={e=>setQueries(+e.target.value)}/></label>
-        <select value={parent} onChange={e=>setParent(e.target.value)}><option value="">Train from scratch</option>{models.map(m=><option key={m.id} value={m.id}>Fine-tune {m.name}</option>)}</select>
+        <select value={parent} onChange={e=>setParent(e.target.value)}><option value="">Train from scratch</option>{volumeModels.map(m=><option key={m.id} value={m.id}>Fine-tune {m.name}</option>)}</select>
         <input placeholder="Unlabeled training dataset.json (semi-supervised modes)" value={unlabeled} onChange={e=>setUnlabeled(e.target.value)}/>
         <select value={semi} onChange={(e) => setSemi(e.target.value)}>
           <option value="">Supervised only</option>
@@ -90,7 +91,7 @@ export default function JobsPage() {
         <ul>
           {jobs.map((j) => (
             <li key={j.id}>
-              {j.kind} · <strong>{j.status}</strong> · {j.scheduler_id || "—"} · {j.error_message || ""} · {j.output_path || ""}
+              {j.kind} {j.detector_family} · <strong>{j.status}</strong> · {j.scheduler_id || "—"} · {j.error_message || ""} · {j.output_path || ""}
               {j.kind==='dataset'&&j.status==='completed'&&<button onClick={()=>setDataset(`${j.output_path}/dataset.json`)}>Use dataset for training</button>}
               {j.status === "running" || j.status === "queued" || j.status === "waiting" ? (
                 <button

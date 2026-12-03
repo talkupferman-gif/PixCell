@@ -33,6 +33,8 @@ type Props = {
   onPoint?: (point: number[]) => void;
   onBoxSelect?: (id: string) => void;
   quickBoxes?: boolean;
+  /** Stage-1 boxes have no soma/target point: hide the cross and its drag handle. */
+  hideTargets?: boolean;
   onBoxDrawStart?: () => void;
   onBoxChange?: (id: string, bounds: number[], target: number[]) => void;
   branchRadius?: number;
@@ -367,7 +369,7 @@ export default function AnnotationCanvas(props: Props) {
           const kind =
             corner >= 0
               ? "resize"
-              : Math.hypot(target[0] - p.x, target[1] - p.y) < tolerance
+              : !current.hideTargets && Math.hypot(target[0] - p.x, target[1] - p.y) < tolerance
                 ? "target"
                 : p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1
                   ? "move"
@@ -703,7 +705,7 @@ export default function AnnotationCanvas(props: Props) {
           ])
             ctx.fillRect(x - 4, y - 4, 8, 8);
         }
-        if (box.target_xy) {
+        if (box.target_xy && !p.hideTargets) {
           const t = imgToPixel({ x: box.target_xy[0], y: box.target_xy[1] });
           ctx.beginPath();
           ctx.moveTo(t.x - 7, t.y);

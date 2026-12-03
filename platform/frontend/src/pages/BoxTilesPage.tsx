@@ -2,11 +2,14 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import AnnotationCanvas, { ToolMode } from "../components/AnnotationCanvas";
 import { api, uid, isGuest } from "../lib/api";
-import { DetectorRuns, Overlay } from "../components/DetectorRuns";
+import { DetectorRuns, Overlay, PlaneRun } from "../components/DetectorRuns";
+import { ModelResults } from "../components/ModelResults";
+import { HAND, PROPOSAL_COLOR, Sourced, sourceColors, sourceLabel } from "../lib/boxSources";
 
 import { EditorTools, useHistory, useRuler, useEditorKeys } from "../components/EditorTools";
 
-type Box = { id: string; xyxy: number[]; target_xy?: number[]; deleted?: boolean };
+type Box = Sourced & { id: string; xyxy: number[]; target_xy?: number[]; deleted?: boolean };
+type NeighborBox = Box & { owner: string };
 type Tile = {
   id: string;
   col: number;
@@ -40,14 +43,14 @@ export default function BoxTilesPage() {
   const [boxes, setBoxes] = useState<Box[]>([]);
   const [selected, setSelected] = useState("");
   const [editBox, setEditBox] = useState("");
-  const [newRect, setNewRect] = useState<number[] | null>(null);
   const [tool, setTool] = useState<ToolMode>("select");
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
-  const [overlays, setOverlays] = useState<Overlay[]>([]);
+  const [proposals, setProposals] = useState<Overlay[]>([]);
+  const [neighbors, setNeighbors] = useState<NeighborBox[]>([]);
+  const [runs, setRuns] = useState<PlaneRun[]>([]);
   const [reviewing, setReviewing] = useState<Overlay | null>(null);
-  const proposal = overlays.find(p => p.id === selected);
   const [online, setOnline] = useState(true);
   const [settingsReady, setSettingsReady] = useState(false);
 
@@ -93,13 +96,13 @@ export default function BoxTilesPage() {
   }, [stackId, planeId, tileSize, overlap, settingsReady]);
 
   useEffect(() => {
-    setOverlays([]);
+    setProposals([]);
+    setNeighbors([]);
     setReviewing(null);
     if (!activeId) {
       setTile(null);
       setBoxes([]);
       setSelected("");
-      setNewRect(null);
       setEditBox("");
       setTool("select");
       return;
@@ -115,7 +118,6 @@ export default function BoxTilesPage() {
         setImagePath(t.image_path || "");
         setBoxes(t.boxes.filter((b) => !b.deleted));
         setSelected("");
-        setNewRect(null);
         setEditBox("");
         setTool("select");
       })
@@ -138,7 +140,7 @@ export default function BoxTilesPage() {
     setBusy(true);
     try {
       await saveBoxes(rows[rows.length-1], tile.version, direction);
-      setNewRect(null); setSelected(""); setReviewing(null); setEditBox(""); setTool("select");
+      setSelected(""); setReviewing(null); setEditBox(""); setTool("select");
       setStatus("Boxes saved");
     } catch (err:any) { setError(err.message); }
     finally { setBusy(false); }
@@ -164,23 +166,60 @@ export default function BoxTilesPage() {
   const completeCount = tiles.filter((t) => t.complete).length;
   const startedCount = tiles.filter((t) => !t.complete && (t.boxes?.length ?? 0) > 0).length;
 
+  // Saved boxes of the overlapping neighbour tiles, and the plane's runs (to name model boxes).
+  useEffect(() => {
+    if (!tile || isGuest()) return;
+    let active = true;
+    Promise.all([
+      api<NeighborBox[]>(`/api/detection-tiles/${tile.id}/neighbor-boxes`),
+      api<PlaneRun[]>(`/api/stacks/${stackId}/planes/${tile.plane_id}/detector-runs`),
+    ])
+      .then(([near, planeRuns]) => {
+        if (!active) return;
+        setNeighbors(near);
+        setRuns(planeRuns);
+      })
+      .catch((e) => active && setError(String(e.message || e)));
+    return () => {
+      active = false;
+    };
+  }, [tile?.id, tile?.version]);
+
+  const runNames = useMemo(() => Object.fromEntries(runs.map((r) => [r.id, r.name])), [runs]);
+  const colors = useMemo(
+    () => sourceColors([...boxes, ...neighbors].map((b) => sourceLabel(b, runNames))),
+    [boxes, neighbors, runNames],
+  );
+  const legend = useMemo(() => {
+    const count: Record<string, number> = {};
+    for (const b of boxes) {
+      const label = sourceLabel(b, runNames);
+      count[label] = (count[label] || 0) + 1;
+    }
+    return Object.entries(count).sort(([a], [b]) => (a === HAND ? -1 : b === HAND ? 1 : a.localeCompare(b)));
+  }, [boxes, runNames]);
+
   const canvasBoxes = useMemo(() => {
     if (!tile) return [];
-    const listed = boxes.map((b) => ({
+    return boxes.map((b) => ({
       id: b.id,
       xyxy: [b.xyxy[0] + tile.x, b.xyxy[1] + tile.y, b.xyxy[2] + tile.x, b.xyxy[3] + tile.y],
-      target_xy: b.target_xy
-        ? [b.target_xy[0] + tile.x, b.target_xy[1] + tile.y]
-        : [
-            tile.x + (b.xyxy[0] + b.xyxy[2]) / 2,
-            tile.y + (b.xyxy[1] + b.xyxy[3]) / 2,
-          ],
+      color: colors[sourceLabel(b, runNames)],
     }));
-    if (newRect) {
-      listed.push({ id: "draft", xyxy: newRect, target_xy: undefined as any, color: "#80ff80" } as any);
-    }
-    return listed;
-  }, [boxes, tile, newRect]);
+  }, [boxes, tile, colors, runNames]);
+
+  // Neighbour boxes are shown for context; clicking one offers to open the tile that owns it.
+  const overlays = useMemo<Overlay[]>(
+    () => [
+      ...proposals,
+      ...neighbors.map((b) => ({
+        id: "saved/" + b.id, xyxy: b.xyxy, color: colors[sourceLabel(b, runNames)],
+        reviewed: true, owner: b.owner, score: 0, run: "", proposal: 0,
+      })),
+    ],
+    [proposals, neighbors, colors, runNames],
+  );
+  const proposal = overlays.find((p) => p.id === selected);
 
   async function saveBoxes(next: Box[], version: number, direction?: "undo" | "redo") {
     if (!tile) return tile;
@@ -200,11 +239,6 @@ export default function BoxTilesPage() {
     return [xyxy[0] - tile.x, xyxy[1] - tile.y, xyxy[2] - tile.x, xyxy[3] - tile.y];
   }
 
-  function toLocalPoint(point: number[]) {
-    if (!tile) return point;
-    return [point[0] - tile.x, point[1] - tile.y];
-  }
-
   function clipToTile(xyxy: number[]) {
     if (!tile || !plane) return xyxy;
     return [
@@ -215,47 +249,28 @@ export default function BoxTilesPage() {
     ];
   }
 
-  function rectDone(rect: number[]) {
-    if (!tile || tile.complete || !plane) return;
+  // A finished rectangle is saved straight away: boxes have no soma/target point to mark.
+  async function rectDone(rect: number[]) {
+    if (!tile || tile.complete || !plane || busy) return;
     const clipped = clipToTile(rect);
     if (clipped[2] - clipped[0] < 8 || clipped[3] - clipped[1] < 8) return;
-    setNewRect(clipped);
-    setTool("point");
-  }
-
-  async function pointDone(point: number[]) {
-    if (!tile || tile.complete) return;
-    const localPoint = toLocalPoint(point);
+    if (reviewing) {
+      await acceptProposal(reviewing, clipped);
+      return;
+    }
     try {
       setBusy(true);
       setError("");
-      if (reviewing && newRect) {
-        await decide(reviewing,"accept",newRect,point);
-        return;
-      }
-      if (newRect) {
-        const localRect = toLocal(newRect);
-        const id = editBox || uid();
-        const next = editBox
-          ? boxes.map((b) =>
-              b.id === editBox
-                ? { ...b, xyxy: localRect, target_xy: localPoint, deleted: false }
-                : b,
-            )
-          : [...boxes, { id, xyxy: localRect, target_xy: localPoint }];
-        const saved = await saveBoxes(next, tile.version);
-        setSelected(id);
-        setEditBox("");
-        setNewRect(null);
-        setTool("select");
-        if (saved) setStatus("Box saved");
-      } else if (selectedBox) {
-        const next = boxes.map((b) =>
-          b.id === selectedBox.id ? { ...b, target_xy: localPoint } : b,
-        );
-        await saveBoxes(next, tile.version);
-        setTool("select");
-      }
+      const localRect = toLocal(clipped);
+      const id = editBox || uid();
+      const next = editBox
+        ? boxes.map((b) => (b.id === editBox ? { ...b, xyxy: localRect, deleted: false } : b))
+        : [...boxes, { id, xyxy: localRect }];
+      const saved = await saveBoxes(next, tile.version);
+      setSelected(id);
+      setEditBox("");
+      setTool("select");
+      if (saved) setStatus("Box saved");
     } catch (e: any) {
       setError(e.message || String(e));
     } finally {
@@ -263,30 +278,46 @@ export default function BoxTilesPage() {
     }
   }
 
-  async function decide(p: Overlay, decision: string, bounds?: number[], soma?: number[]) {
+  function applyTile(next: Tile) {
+    setTile(next);
+    setBoxes(next.boxes.filter((b) => !b.deleted));
+    setTiles((prev) => prev.map((t) => (t.id === next.id ? { ...t, ...next } : t)));
+    setSelected("");
+  }
+
+  async function acceptProposal(p: Overlay, bounds?: number[]) {
+    if (!tile || tile.complete || busy) return;
+    try {
+      setBusy(true);
+      setError("");
+      await decide(p, "accept", bounds ? clipToTile(bounds) : undefined);
+    } catch (e: any) {
+      setError(e.message || String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function decide(p: Overlay, decision: string, bounds?: number[]) {
     if (!tile) return;
     const result = await api(`/api/detection-tiles/${tile.id}/detector-runs/${p.run}/${p.proposal}`, {
-      method:"POST",body:JSON.stringify({decision,bounds,soma,version:tile.version})
+      method:"POST",body:JSON.stringify({decision,bounds,version:tile.version})
     });
     if (decision === "accept") history.record(boxes);
     setTile(result.tile);
     setBoxes(result.tile.boxes.filter((b:Box)=>!b.deleted));
-    setNewRect(null);
+    setTiles((prev) => prev.map((t) => (t.id === result.tile.id ? { ...t, ...result.tile } : t)));
     setReviewing(null);
     setSelected("");
     setTool("select");
     setStatus(decision==="accept"?"Proposal saved":"Proposal rejected");
   }
 
-  async function modifyBox(id: string, bounds: number[], target: number[]) {
+  async function modifyBox(id: string, bounds: number[]) {
     if (!tile || tile.complete) return;
     try {
       setBusy(true);
-      const next = boxes.map((b) =>
-        b.id === id
-          ? { ...b, xyxy: toLocal(bounds), target_xy: toLocalPoint(target) }
-          : b,
-      );
+      const next = boxes.map((b) => (b.id === id ? { ...b, xyxy: toLocal(bounds) } : b));
       await saveBoxes(next, tile.version);
     } catch (e: any) {
       setError(e.message || String(e));
@@ -381,23 +412,29 @@ export default function BoxTilesPage() {
         )}
 
         <div className="cascade-main">
-          {!isGuest() && <DetectorRuns key={tile.id} project={stack.project_id} tile={tile.id} version={tile.version} onOverlay={setOverlays} onError={setError}/>}
+          {!isGuest() && <DetectorRuns key={tile.id} stack={stack.id} tile={tile.id} version={tile.version} complete={tile.complete} runs={runs} onOverlay={setProposals} onTile={applyTile} onError={setError}/>}
+          <div className="box-legend" data-testid="box-legend">
+            {legend.length ? legend.map(([label, n]) => (
+              <span key={label}><i className="swatch" style={{ borderColor: colors[label] }} /> {label} ({n})</span>
+            )) : <span className="muted">No boxes on this tile yet</span>}
+            {proposals.length > 0 && <span><i className="swatch" style={{ borderColor: PROPOSAL_COLOR }} /> Not committed yet ({proposals.length})</span>}
+            {neighbors.length > 0 && <span className="muted">Boxes reaching in from neighbouring tiles use the same colours.</span>}
+          </div>
           {proposal && !proposal.id.startsWith("error/") && <div>{proposal.run && `Confidence ${proposal.score.toFixed(3)}`} {proposal.reviewed ?
             <button onClick={()=>setActiveId(proposal.owner)}>Open saved cell’s tile</button> : <>
-            <button disabled={tile.complete||busy} onClick={()=>{setReviewing(proposal);setNewRect(proposal.xyxy);setTool("point");}}>Accept and mark soma</button>
-            <button disabled={tile.complete||busy} onClick={()=>{setReviewing(proposal);setNewRect(null);setTool("box");}}>Redraw proposal</button>
+            <button disabled={tile.complete||busy} onClick={()=>void acceptProposal(proposal)}>Accept</button>
+            <button disabled={tile.complete||busy} onClick={()=>{setReviewing(proposal);setTool("box");}}>Redraw and accept</button>
             <button disabled={tile.complete||busy} onClick={()=>decide(proposal,"reject").catch(e=>setError(e.message))}>Reject</button></>}</div>}
           <div className="toolbar guest-hidden">
             <button
               type="button"
-              className={!ruler.active && tool === "box" && !newRect ? "active" : ""}
+              className={!ruler.active && tool === "box" ? "active" : ""}
               disabled={tile.complete || busy}
               onClick={() => {
                 setReviewing(null);
                 setEditBox("");
                 ruler.setActive(false);
                 setTool("box");
-                setNewRect(null);
               }}
             >
               Draw box
@@ -420,18 +457,9 @@ export default function BoxTilesPage() {
                 setEditBox(selectedBox.id);
                 ruler.setActive(false);
                 setTool("box");
-                setNewRect(null);
               }}
             >
               Redraw
-            </button>
-            <button
-              type="button"
-              disabled={!selectedBox || tile.complete}
-              className={!ruler.active && tool === "point" && !newRect ? "active" : ""}
-              onClick={() => {ruler.setActive(false); setTool("point");}}
-            >
-              Move target point
             </button>
           </div>
 
@@ -440,7 +468,6 @@ export default function BoxTilesPage() {
             editable={editable} undo={!busy && history.past.length ? () => restore("undo") : undefined}
             redo={!busy && history.future.length ? () => restore("redo") : undefined}
             help="Right-click opposite box corners or Shift+drag in Draw box. Shift+drag a selected box to move or resize it. Ctrl+click deletes a box · Ctrl+Z / Ctrl+Y undo / redo."/>
-          {newRect && <span className="target-hint">Right-click the target cell center</span>}
 
           <div className="cascade-view">
             <AnnotationCanvas
@@ -465,10 +492,10 @@ export default function BoxTilesPage() {
               fillOpacity={0.3}
               boxes={[...canvasBoxes,...overlays]}
               selectedBoxId={selected}
-              quickBoxes={tool!=="point"}
+              quickBoxes
+              hideTargets
               region={{ x: tile.x, y: tile.y, width: tile.width, height: tile.height }}
               onBoxDrawStart={() => {
-                setNewRect(null);
                 if (tool !== "box") setEditBox("");
                 setSelected("");
                 ruler.setActive(false);
@@ -480,16 +507,13 @@ export default function BoxTilesPage() {
                 setReviewing(null);
                 setTool("select");
               }}
-              onBoxChange={(id, bounds, target) => {
+              onBoxChange={(id, bounds) => {
                 const p=overlays.find(row=>row.id===id);
-                if(p){if(!p.reviewed){setReviewing(p);setNewRect(bounds);setTool("point");}return;}
+                if(p){if(!p.reviewed){void acceptProposal(p,bounds);}return;}
                 if (id === "draft") return;
-                modifyBox(id, bounds, target);
+                modifyBox(id, bounds);
               }}
-              onBoxComplete={rectDone}
-              onPoint={(p) => {
-                pointDone(p).catch((e) => setError(String(e.message || e)));
-              }}
+              onBoxComplete={(rect) => void rectDone(rect)}
               onSelect={() => {}}
               onLoopComplete={() => {}}
               onBranchComplete={() => {}}
@@ -541,6 +565,17 @@ export default function BoxTilesPage() {
           </button>
         ))}
       </div>
+
+      {!isGuest() && planeId && (
+        <ModelResults
+          project={stack.project_id}
+          stackId={stack.id}
+          planeId={planeId}
+          tiles={tiles}
+          onChanged={() => void loadTiles().catch((e) => setError(String(e.message || e)))}
+          onError={setError}
+        />
+      )}
 
       <section className="tiles-board-wrap">
         {gridMeta.cols > 0 && gridMeta.rows > 0 ? (

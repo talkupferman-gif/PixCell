@@ -5,6 +5,7 @@ import hashlib
 import sqlite3
 import uuid
 from contextlib import closing
+from datetime import datetime
 from pathlib import Path
 from typing import Literal
 
@@ -12,6 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field, FiniteFloat
 from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.dialects.sqlite import insert
 from sqlalchemy.orm import Session
 
 from annotator_platform.config import get_settings
@@ -26,12 +28,33 @@ from annotator_platform.db.models import (
 from annotator_platform.db.session import get_db
 from annotator_platform.db.simple_flow import DetectionTile, ProposalReview
 from annotator_platform.services.auth import get_current_user
-from annotator_platform.services.jobs import create_and_submit_job, refresh_job_status
+from annotator_platform.services import detector_results as results
+from annotator_platform.services.jobs import ACTIVE_JOB_STATUSES, create_and_submit_job, refresh_job_status
 from .routes import authorize_request
 from .simple_flow import _tile_dict
 
+from annotator_platform.services.detector_catalog import (
+    ALL_FAMILIES,
+    COCO_SEEDS,
+    DETECTOR_ARCHITECTURES,
+    FAMILY,
+    LABELS,
+    PRETRAINED,
+    WHOLE_CELL,
+)
+
+
 router = APIRouter(dependencies=[Depends(authorize_request)])
-FAMILY = "cellfinder-v1.2"
+
+
+def pretrained_digest(runtime, filename):
+    manifest = runtime / "weights.sha256"
+    if manifest.is_file() and (runtime / filename).is_file():
+        for line in manifest.read_text().splitlines():
+            fields = line.split()
+            if len(fields) == 2 and fields[1] == filename:
+                return fields[0]
+    return None
 
 
 def root():
@@ -44,9 +67,20 @@ def root():
     return Path(configured).resolve()
 
 
+def bind_runtime(config):
+    family = config.get("family")
+    if family in WHOLE_CELL:
+        config.update(runtime=str(root() / "whole-cell-v1"), family=family)
+    elif family == FAMILY or family is None:
+        config.update(runtime=str(root() / "runtime-v12"), family=FAMILY)
+    else:
+        raise HTTPException(422, f"Unknown detector family {family!r}")
+    return config
+
+
 def submit(db, project_id, user, config, kind):
     worker = Path(__file__).resolve().parents[1] / "workers" / "detector_job.py"
-    config.update(runtime=str(root() / "runtime-v12"), family=FAMILY)
+    bind_runtime(config)
     job = create_and_submit_job(
         db,
         project_id=project_id,
@@ -58,6 +92,47 @@ def submit(db, project_id, user, config, kind):
     return {"id": job.id, "status": job.status, "error": job.error_message}
 
 
+def register_seeds(db, project_id):
+    """Give installed immutable seeds real project IDs for auth and model lineage."""
+    if not get_settings().astroseg.detector_model_root:
+        return
+    runtime = root() / "whole-cell-v1"
+    pending = []
+    for family, (name, filename) in PRETRAINED.items():
+        sha = pretrained_digest(runtime, filename)
+        if not sha:
+            continue
+        ident = str(uuid.uuid5(uuid.NAMESPACE_URL, f"astroseg/{project_id}/{family}/{sha}"))
+        if db.get(ModelRegistry, ident) is None:
+            pending.append(dict(id=ident, project_id=project_id, name=name, architecture=family,
+                                checkpoint_format=family, checkpoint_path=str(runtime / filename),
+                                metrics_json=json.dumps(dict(sha256=sha, seed=True))))
+    if pending:
+        db.execute(insert(ModelRegistry).values(pending).on_conflict_do_nothing(index_elements=["id"]))
+        db.commit()
+
+
+def family_listing():
+    """Every selectable family, and whether its seed checkpoint is installed."""
+    configured = get_settings().astroseg.detector_model_root
+    runtime = Path(configured).resolve() / "whole-cell-v1" if configured else None
+    rows = []
+    for family in ALL_FAMILIES:
+        seed = PRETRAINED.get(family)
+        rows.append(
+            dict(
+                id=family,
+                label=LABELS[family],
+                coco_seed=family in COCO_SEEDS,
+                # None: the family ships no seed (register a checkpoint instead).
+                seed_installed=None
+                if not seed
+                else bool(runtime and pretrained_digest(runtime, seed[1])),
+            )
+        )
+    return rows
+
+
 @router.get("/projects/{project_id}/box-detectors")
 def registry(project_id: str, db: Session = Depends(get_db)):
     for pending in db.scalars(
@@ -67,19 +142,28 @@ def registry(project_id: str, db: Session = Depends(get_db)):
             Job.status.in_(["queued", "running"]),
         )
     ):
-        if json.loads(pending.config_json).get("family") == FAMILY:
+        if json.loads(pending.config_json).get("family") in DETECTOR_ARCHITECTURES:
             refresh_job_status(db, pending)
-    models = db.scalars(
-        select(ModelRegistry).where(
-            ModelRegistry.project_id == project_id, ModelRegistry.architecture == FAMILY
+    register_seeds(db, project_id)
+    models = [
+        m
+        for m in db.scalars(
+            select(ModelRegistry).where(
+                ModelRegistry.project_id == project_id,
+                ModelRegistry.architecture.in_(DETECTOR_ARCHITECTURES),
+            )
         )
-    )
+        if not removed(m)
+    ]
     return dict(
+        families=family_listing(),
         models=[
             dict(
                 id=m.id,
                 name=m.name,
                 parent=m.parent_model_id,
+                architecture=m.architecture,
+                label=LABELS.get(m.architecture, m.architecture),
                 metrics=json.loads(m.metrics_json),
             )
             for m in models
@@ -93,6 +177,58 @@ def registry(project_id: str, db: Session = Depends(get_db)):
         if get_settings().astroseg.detector_model_root
         else [],
     )
+
+
+def removed(model) -> bool:
+    """Deleted detectors keep their row as a tombstone, so installed seeds are not registered again."""
+    return bool(json.loads(model.metrics_json or "{}").get("deleted"))
+
+
+def detector_runs(db, project_id, model):
+    """Every Stage-1 run of this detector in the project, on any stack or plane."""
+    for job in db.scalars(select(Job).where(Job.project_id == project_id, Job.kind == "predict")):
+        cfg = json.loads(job.config_json)
+        if cfg.get("action") == "cellfinder_detect" and (
+            cfg.get("model_id") == model.id
+            or (not cfg.get("model_id") and cfg.get("checkpoint") == model.checkpoint_path)
+        ):
+            yield job, cfg
+
+
+def deletable(db, job):
+    job = refresh_job_status(db, job)
+    if job.status in ACTIVE_JOB_STATUSES:
+        raise HTTPException(409, "The run is still in progress. Cancel it or wait for it to finish, then delete it.")
+    return job
+
+
+@router.delete("/projects/{project_id}/box-detectors/{model_id}")
+def delete_detector(
+    project_id: str,
+    model_id: str,
+    remove_boxes: bool = False,
+    db: Session = Depends(get_db),
+):
+    """Remove a detector from this project for good, with all of its runs.
+
+    Checkpoint files are shared with other deployments and are never deleted.
+    """
+    model = db.get(ModelRegistry, model_id)
+    if not model or model.project_id != project_id or model.architecture not in DETECTOR_ARCHITECTURES or removed(model):
+        raise HTTPException(404, "Detector unavailable")
+    runs = list(detector_runs(db, project_id, model))
+    for job, _cfg in runs:
+        deletable(db, job)
+    out = dict(runs=0, removed=0, kept=0)
+    for job, cfg in runs:
+        done = results.delete_run(db, job, cfg, remove_boxes, get_settings().storage_root)
+        out["runs"] += 1
+        out["removed"] += done["removed"]
+        out["kept"] += done["kept"]
+    model = db.get(ModelRegistry, model_id)
+    model.metrics_json = json.dumps({**json.loads(model.metrics_json or "{}"), "deleted": True})
+    db.commit()
+    return dict(**out, name=model.name)
 
 
 class Registration(BaseModel):
@@ -115,26 +251,39 @@ def register(
         db,
         project_id,
         user,
-        dict(action="register", name=body.name, checkpoint=str(path)),
+        dict(action="register", name=body.name, checkpoint=str(path), family=body.family),
         "train",
     )
 
 
+DetectorFamily = Literal[ALL_FAMILIES]
+
+
 class Run(BaseModel):
+    family: DetectorFamily | None = None
     model_id: str
     scope: Literal["tile", "plane"] = "tile"
 
 
-def model_config(db, project_id, ident):
+def model_config(db, project_id, ident, expected_family=None):
     model = db.get(ModelRegistry, ident)
-    if not model or model.project_id != project_id or model.architecture != FAMILY:
+    if (
+        not model
+        or model.project_id != project_id
+        or model.architecture not in DETECTOR_ARCHITECTURES
+        or removed(model)
+    ):
         raise HTTPException(422, "Choose a registered project detector")
-    return dict(
+    if expected_family and expected_family != model.architecture:
+        raise HTTPException(422, "Detector family does not match the selected checkpoint")
+    cfg = dict(
         checkpoint=model.checkpoint_path,
         model_id=model.id,
         model_name=model.name,
         sha256=json.loads(model.metrics_json).get("sha256"),
+        family=model.architecture,
     )
+    return bind_runtime(cfg)
 
 
 def grid(db, tile):
@@ -190,7 +339,7 @@ def start(
 ):
     tile = db.get(DetectionTile, tile_id)
     project = db.get(SourceStack, tile.stack_id).project_id
-    config = model_config(db, project, body.model_id)
+    config = model_config(db, project, body.model_id, body.family)
     tiles = grid(db, tile) if body.scope == "plane" else [tile]
     config.update(
         action="cellfinder_detect",
@@ -335,7 +484,8 @@ def proposals(
                     b["id"]: b
                     for b in json.loads(
                         db.get(DetectionTile, review.tile_id).boxes_json
-                    ) if not b.get("deleted")
+                    )
+                    if not b.get("deleted")
                 }
             saved = owners[review.tile_id].get(review.box_id)
         output.append(
@@ -351,11 +501,186 @@ def proposals(
     return output
 
 
+class BulkScope(BaseModel):
+    threshold: float = Field(0.4, ge=0.05, le=1)
+
+
+class TileBulk(BulkScope):
+    version: int = Field(ge=0)
+
+
+def run_context(db, job_id, *, stack_id=None, tile=None):
+    """The detector job behind a bulk action, checked against the stack or tile it is used on."""
+    stack_id = tile.stack_id if tile else stack_id
+    job = db.get(Job, job_id)
+    stack = db.get(SourceStack, stack_id)
+    if not job or not stack or job.project_id != stack.project_id:
+        raise HTTPException(404, "Run unavailable")
+    cfg = json.loads(job.config_json)
+    if cfg.get("action") != "cellfinder_detect" or cfg.get("stack_id") != stack_id:
+        raise HTTPException(404, "Run unavailable")
+    if tile and cfg.get("plane_id") != tile.plane_id:
+        raise HTTPException(422, "Run belongs to another plane")
+    return refresh_job_status(db, job), cfg
+
+
+def finished_store(job):
+    path = store(job)
+    if job.status != "completed" or not path or not path.is_file():
+        raise HTTPException(409, "The run has not finished")
+    return path
+
+
+def run_index(job, cfg, wait=5.0):
+    """The per-run proposal index, or 409 while it is still being built (first use of a big run)."""
+    path = finished_store(job)
+    try:
+        index = results.ensure_index(job.id, path, cfg, wait)
+    except RuntimeError as exc:
+        raise HTTPException(500, str(exc))
+    if index is None:
+        raise HTTPException(409, "The run's results are still being prepared. Try again in a minute.")
+    return index
+
+
+@router.get("/stacks/{stack_id}/planes/{plane_id}/detector-runs")
+def plane_runs(stack_id: str, plane_id: str, db: Session = Depends(get_db)):
+    """Saved detector runs for one plane, with what has been done with their proposals."""
+    stack = db.get(SourceStack, stack_id)
+    plane = db.get(StackPlane, plane_id)
+    if not stack or not plane or plane.stack_id != stack_id:
+        raise HTTPException(404, "Plane unavailable")
+    result = []
+    for job in db.scalars(
+        select(Job)
+        .where(Job.project_id == stack.project_id, Job.kind == "predict")
+        .order_by(Job.created_at.desc())
+    ):
+        cfg = json.loads(job.config_json)
+        if cfg.get("action") != "cellfinder_detect" or cfg.get("plane_id") != plane_id:
+            continue
+        job = refresh_job_status(db, job)
+        path = store(job)
+        done = 0
+        if path and path.is_file():
+            with connect(path) as conn:
+                if conn.execute("select 1 from sqlite_master where name='completed'").fetchone():
+                    done = conn.execute("select count(*) from completed").fetchone()[0]
+        result.append(
+            dict(
+                id=job.id,
+                name=cfg.get("model_name"),
+                family=cfg.get("family"),
+                scope=cfg.get("scope"),
+                status=job.status,
+                completed=done,
+                total=len(cfg.get("tiles", [])),
+                created_at=job.created_at.isoformat() if job.created_at else None,
+                error=job.error_message,
+            )
+        )
+        if len(result) >= 30:
+            break
+    return result
+
+
+@router.get("/stacks/{stack_id}/detector-runs/{job_id}/summary")
+def run_summary(
+    stack_id: str,
+    job_id: str,
+    threshold: float = Query(0.4, ge=0.05, le=1),
+    tile: str | None = None,
+    db: Session = Depends(get_db),
+):
+    """Pending, committed and discarded proposal counts per tile for one run."""
+    job, cfg = run_context(db, job_id, stack_id=stack_id)
+    path = store(job)
+    finished = job.status == "completed" and bool(path and path.is_file())
+    try:
+        index = results.ensure_index(job.id, path, cfg, wait=5.0) if finished else None
+    except RuntimeError as exc:
+        raise HTTPException(500, str(exc))
+    data = results.summary(db, job_id, cfg, index, threshold, only_tile=tile)
+    return dict(
+        id=job.id, status=job.status, plane_id=cfg["plane_id"],
+        ready=index is not None, preparing=finished and index is None, **data,
+    )
+
+
+@router.post("/detection-tiles/{tile_id}/detector-runs/{job_id}/commit")
+def commit_tile(tile_id: str, job_id: str, body: TileBulk, db: Session = Depends(get_db)):
+    """Commit the pending boxes centred on this tile as ordinary boxes."""
+    tile = db.get(DetectionTile, tile_id)
+    job, cfg = run_context(db, job_id, tile=tile)
+    if tile.complete:
+        raise HTTPException(409, "Tile is complete; reopen it before committing boxes")
+    path = run_index(job, cfg)
+    try:
+        out = results.commit(
+            db, job_id, cfg, path, body.threshold, only_tile=tile_id, expected_version=body.version
+        )
+    except results.StaleTile:
+        raise HTTPException(409, "Tile changed. Reload the tile.")
+    db.refresh(tile)
+    return dict(**out, tile=_tile_dict(tile))
+
+
+@router.post("/detection-tiles/{tile_id}/detector-runs/{job_id}/discard")
+def discard_tile(tile_id: str, job_id: str, body: BulkScope, db: Session = Depends(get_db)):
+    """Delete the pending proposals centred on this tile."""
+    tile = db.get(DetectionTile, tile_id)
+    job, cfg = run_context(db, job_id, tile=tile)
+    path = run_index(job, cfg)
+    out = results.discard(db, job_id, cfg, path, body.threshold, only_tile=tile_id)
+    db.refresh(tile)
+    return dict(**out, tile=_tile_dict(tile))
+
+
+@router.post("/stacks/{stack_id}/detector-runs/{job_id}/commit")
+def commit_stack(stack_id: str, job_id: str, body: BulkScope, db: Session = Depends(get_db)):
+    """Commit every pending box of the run on all of its tiles. Complete tiles are skipped."""
+    job, cfg = run_context(db, job_id, stack_id=stack_id)
+    return results.commit(db, job_id, cfg, run_index(job, cfg), body.threshold)
+
+
+@router.post("/stacks/{stack_id}/detector-runs/{job_id}/discard")
+def discard_stack(stack_id: str, job_id: str, body: BulkScope, db: Session = Depends(get_db)):
+    """Delete every pending proposal of the run at or above the threshold."""
+    job, cfg = run_context(db, job_id, stack_id=stack_id)
+    return results.discard(db, job_id, cfg, run_index(job, cfg), body.threshold)
+
+
+@router.post("/stacks/{stack_id}/detector-runs/{job_id}/undo-commit")
+def undo_stack_commit(stack_id: str, job_id: str, db: Session = Depends(get_db)):
+    """Remove the boxes this run committed (still present, on tiles that are not complete)."""
+    run_context(db, job_id, stack_id=stack_id)
+    return results.undo_commit(db, job_id)
+
+
+@router.delete("/stacks/{stack_id}/detector-runs/{job_id}")
+def delete_stack_run(stack_id: str, job_id: str, remove_boxes: bool = False, db: Session = Depends(get_db)):
+    """Delete the run, its proposals and its files. Optionally remove the boxes it committed."""
+    job, cfg = run_context(db, job_id, stack_id=stack_id)
+    return results.delete_run(db, deletable(db, job), cfg, remove_boxes, get_settings().storage_root)
+
+
+@router.post("/detection-tiles/{tile_id}/detector-runs/{job_id}/undo-commit")
+def undo_tile_commit(tile_id: str, job_id: str, db: Session = Depends(get_db)):
+    """Remove the boxes this run committed on this tile."""
+    tile = db.get(DetectionTile, tile_id)
+    run_context(db, job_id, tile=tile)
+    if tile.complete:
+        raise HTTPException(409, "Tile is complete; reopen it before removing boxes")
+    out = results.undo_commit(db, job_id, only_tile=tile_id)
+    db.refresh(tile)
+    return dict(**out, tile=_tile_dict(tile))
+
+
 class Decision(BaseModel):
     decision: Literal["accept", "reject"]
     version: int
+    # Optional edited box; the proposal's own box is used when omitted. No soma point is needed.
     bounds: tuple[FiniteFloat, FiniteFloat, FiniteFloat, FiniteFloat] | None = None
-    soma: tuple[FiniteFloat, FiniteFloat] | None = None
 
 
 @router.post("/detection-tiles/{tile_id}/detector-runs/{job_id}/{proposal}")
@@ -369,7 +694,8 @@ def review(
     tile = db.get(DetectionTile, tile_id)
     with connect(run_store(db, tile, job_id)) as conn:
         row = conn.execute(
-            "select id from spatial where id=? and x0<? and x1>? and y0<? and y1>?",
+            """select raw.x0,raw.y0,raw.x1,raw.y1 from spatial s cross join raw on raw.id=s.id
+            where s.id=? and s.x0<? and s.x1>? and s.y0<? and s.y1>?""",
             (proposal, tile.x + tile.width, tile.x, tile.y + tile.height, tile.y),
         ).fetchone()
     if not row:
@@ -382,29 +708,28 @@ def review(
     boxes = json.loads(tile.boxes_json)
     ident = None
     if body.decision == "accept":
-        if not body.bounds or not body.soma:
-            raise HTTPException(422, "Select the soma inside the final astrocyte box")
-        a, b, c, d = body.bounds
-        x, y = body.soma
+        a, b, c, d = body.bounds or [float(v) for v in row]
+        x, y = (a + c) / 2, (b + d) / 2
         plane = db.get(StackPlane, tile.plane_id)
         if not (
             0 <= a < c <= plane.width
             and 0 <= b < d <= plane.height
-            and a <= x <= c
-            and b <= y <= d
             and tile.x <= x <= tile.x + tile.width
             and tile.y <= y <= tile.y + tile.height
         ):
             raise HTTPException(
-                422, "Click the soma inside both the box and the current tile"
+                422, "The box must be inside the slide and centred on the current tile"
             )
         ident = uuid.uuid4().hex
+        # Stored exactly like a hand-drawn box; the target point is always the box centre.
         boxes.append(
             dict(
                 id=ident,
-                xyxy=body.bounds,
-                target_xy=body.soma,
+                xyxy=[a, b, c, d],
+                target_xy=[x, y],
+                deleted=False,
                 source_run=job_id,
+                source_model=json.loads(db.get(Job, job_id).config_json).get("model_name") or "Model",
                 proposal_id=proposal,
             )
         )
@@ -415,7 +740,11 @@ def review(
             DetectionTile.complete == False,
             DetectionTile.version == body.version,
         )
-        .values(version=body.version + 1, boxes_json=json.dumps(boxes))
+        .values(
+            version=body.version + 1,
+            boxes_json=json.dumps(boxes),
+            updated_at=datetime.utcnow(),
+        )
     )
     if not changed.rowcount:
         db.rollback()
@@ -432,6 +761,7 @@ def review(
 
 
 class Training(BaseModel):
+    family: DetectorFamily | None = None
     model_id: str
     tile_ids: list[str] = Field(default_factory=list)
     dataset_id: str | None = Field(default=None, pattern="^[a-f0-9]{64}$")
@@ -534,7 +864,7 @@ def train(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    cfg = model_config(db, project_id, body.model_id)
+    cfg = model_config(db, project_id, body.model_id, body.family)
     folder = snapshot_dir(project_id)
     if body.dataset_id and body.tile_ids:
         raise HTTPException(422, "Choose a frozen set or a new tile selection")
@@ -575,6 +905,8 @@ def validation(
     side: Literal["parent", "child"],
     db: Session = Depends(get_db),
 ):
+    if model_id in PRETRAINED:
+        return []
     tile = db.get(DetectionTile, tile_id)
     model_config(db, db.get(SourceStack, tile.stack_id).project_id, model_id)
     model = db.get(ModelRegistry, model_id)

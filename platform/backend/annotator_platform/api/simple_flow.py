@@ -8,6 +8,7 @@ import tempfile
 import os
 import io
 import json
+import math
 import uuid
 from datetime import datetime
 from pathlib import Path
@@ -280,18 +281,21 @@ def put_boxes(
         # Client sends tile-local coordinates; persist native slide coordinates.
         nx0, ny0 = tile.x + x0, tile.y + y0
         nx1, ny1 = tile.x + x1, tile.y + y1
-        target = box.target_xy
-        if target is None:
-            target = [(nx0 + nx1) / 2, (ny0 + ny1) / 2]
-        else:
-            target = [tile.x + float(target[0]), tile.y + float(target[1])]
+        # No soma marking: the target point is the box centre. A legacy box that was not
+        # resized or moved keeps the point it already has.
+        target = [(nx0 + nx1) / 2, (ny0 + ny1) / 2]
+        previous = originals.get(box.id) if box.id else None
+        if previous and previous.get("target_xy") and all(
+            math.isclose(float(a), float(b), abs_tol=1e-6) for a, b in zip(previous["xyxy"], (nx0, ny0, nx1, ny1))
+        ):
+            target = [float(previous["target_xy"][0]), float(previous["target_xy"][1])]
         cleaned.append(
             dict(
                 id=box.id or uuid.uuid4().hex,
                 xyxy=[nx0, ny0, nx1, ny1],
                 target_xy=[float(target[0]), float(target[1])],
                 deleted=bool(box.deleted),
-                **{key: originals[box.id][key] for key in ("source_run", "proposal_id")
+                **{key: originals[box.id][key] for key in ("source_run", "source_model", "proposal_id")
                    if key in originals.get(box.id, {})},
             )
         )

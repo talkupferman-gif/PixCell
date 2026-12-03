@@ -1,0 +1,45 @@
+# Copy to configs/config.yaml and adjust for local or cluster deployment.
+
+app:
+  name: AstroSeg Annotator
+  secret_key: change-me-in-production
+  public_base_url: http://127.0.0.1:8080
+  cors_origins:
+    - http://127.0.0.1:5173
+    - http://localhost:5173
+
+database:
+  # Local development uses SQLite. Cluster production should use PostgreSQL.
+  url: sqlite:///./var/annotator.db
+  # url: postgresql+psycopg://annotator:annotator@localhost:5432/annotator
+
+storage:
+  # Derived data only (tiles cache, masks, snapshots, models, job artifacts).
+  root: ./var/storage
+  tile_cache_mb: 512
+  slide_handle_limit: 8
+
+source:
+  # Browser may only register folders under these roots (validated server-side).
+  permitted_roots:
+    - ./data/fixtures
+    # Cluster example:
+    # - /ems/elsc-labs/habib-n/tal.kupferman/svs_data
+
+auth:
+  session_hours: 168
+  bootstrap_admin_user: admin
+  bootstrap_admin_password: change-me
+
+scheduler:
+  # local | submit_job | slurm
+  adapter: local
+  submit_job_path: /ems/elsc-labs/habib-n/Shared/lab-tools/cluster/submit_job.py
+  default_partition: gpu.q
+  default_gres: gpu:1
+  python_env: ""
+  astroseg_path: /ems/elsc-labs/habib-n/tal.kupferman/AstroSeg
+
+astroseg:
+  # Optional local checkout for development exports/tests.
+  package_path: ../AstroSeg

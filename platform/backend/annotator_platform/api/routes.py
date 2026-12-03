@@ -11,6 +11,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from annotator_platform.services.detector_catalog import DETECTOR_ARCHITECTURES
 from annotator_platform.api.schemas import (
     AcceptSuggestionIn,
     BrowseIn,
@@ -204,6 +205,12 @@ MANAGER_ROUTES = {
     ("POST", "/projects/{project_id}/box-detectors/train"),
     ("POST", "/detection-tiles/{tile_id}/detector-runs"),
     ("POST", "/detection-tiles/{tile_id}/detector-runs/{job_id}/retry"),
+    # Stack-wide changes to every tile of a run. Tile-level commit and delete stay open to editors.
+    ("POST", "/stacks/{stack_id}/detector-runs/{job_id}/commit"),
+    ("POST", "/stacks/{stack_id}/detector-runs/{job_id}/discard"),
+    ("POST", "/stacks/{stack_id}/detector-runs/{job_id}/undo-commit"),
+    ("DELETE", "/stacks/{stack_id}/detector-runs/{job_id}"),
+    ("DELETE", "/projects/{project_id}/box-detectors/{model_id}"),
     ("POST", "/projects/{project_id}/cascade/datasets"),
     ("POST", "/projects/{project_id}/cascade/jobs"),
     ("POST", "/projects/{project_id}/datasets/prepare"),
@@ -879,6 +886,8 @@ def train_job(
         parent = db.get(ModelRegistry, body.init_from_model_id)
         if not parent or parent.project_id != project_id:
             raise HTTPException(403, "Starting model must belong to this project")
+        if parent.architecture in DETECTOR_ARCHITECTURES:
+            raise HTTPException(422, "Train box detectors from the detector training page")
         config["init_from"] = parent.checkpoint_path
     # Worker script lives in package
     worker = Path(__file__).resolve().parents[1] / "workers" / "train_worker.py"
@@ -904,6 +913,8 @@ def predict_job(
     model = db.get(ModelRegistry, body.model_id)
     if not model:
         raise HTTPException(404, "Model not found")
+    if model.architecture in DETECTOR_ARCHITECTURES:
+        raise HTTPException(422, "Run a box detector from a detection tile")
     worker = Path(__file__).resolve().parents[1] / "workers" / "predict_worker.py"
     config = body.model_dump()
     config["checkpoint_path"] = model.checkpoint_path
@@ -979,6 +990,7 @@ def list_jobs(
                 "kind": j.kind,
                 "status": j.status.value,
                 "scheduler_id": j.scheduler_id,
+                "detector_family": json.loads(j.config_json).get("family"),
                 "progress": j.progress,
                 "output_path": j.output_path,
                 "error_message": j.error_message,

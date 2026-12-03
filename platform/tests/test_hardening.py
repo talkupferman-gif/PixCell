@@ -134,7 +134,17 @@ def test_editor_cannot_use_manager_or_global_routes(client, auth_header, fixture
     editor = _login(client, "editor1", "editor-password-1")
     job_id = _add_job(project["id"], editor_id, JobStatus.running)
     tile_id = _add_tile(stack["id"], stack["planes"][0]["id"])
-    params = {"project_id": project["id"], "job_id": job_id, "tile_id": tile_id}
+    from annotator_platform.db import session
+    from annotator_platform.db.models import ModelRegistry
+
+    with session.SessionLocal() as db:
+        db.add(ModelRegistry(id="detector-1", project_id=project["id"], name="d", architecture="yolo11",
+                             checkpoint_format="yolo11", checkpoint_path="/nowhere/d.pt"))
+        db.commit()
+    params = {
+        "project_id": project["id"], "job_id": job_id, "tile_id": tile_id, "stack_id": stack["id"],
+        "model_id": "detector-1",
+    }
 
     for method, path in sorted(MANAGER_ROUTES):
         res = client.request(method, "/api" + path.format(**params), headers=editor, json={})

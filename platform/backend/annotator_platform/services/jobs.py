@@ -8,6 +8,7 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from annotator_platform.config import get_settings
+from annotator_platform.services.detector_catalog import DETECTOR_ARCHITECTURES
 from annotator_platform.db.models import Job, JobStatus, ModelRegistry, SuggestionSet
 from annotator_platform.scheduler.base import get_scheduler
 
@@ -77,6 +78,10 @@ def _refresh_job_status(db: Session, job: Job) -> Job:
     workdir = Path(job.output_path).parent if job.output_path else None
     ready = workdir and (workdir / "done").is_file() and (workdir / "result.json").is_file()
     if job.status == JobStatus.failed and not (ready and job.error_message == MISSING_COMPLETION):
+        # Slurm accounting sometimes becomes visible before the worker traceback.
+        if job.error_message == "Scheduler reported failed" and workdir and (workdir / "error").is_file():
+            job.error_message = (workdir / "error").read_text(encoding="utf-8")[-4000:]
+            db.commit()
         return job
     if ready:
         try:
@@ -184,7 +189,7 @@ def register_model(
         project_id=project_id,
         name=name,
         architecture=architecture,
-        checkpoint_format="cellfinder-v1.2" if architecture == "cellfinder-v1.2" else "astroseg-volume-v1",
+        checkpoint_format=architecture if architecture in DETECTOR_ARCHITECTURES else "astroseg-volume-v1",
         checkpoint_path=checkpoint_path,
         parent_model_id=parent_model_id,
         snapshot_id=snapshot_id,

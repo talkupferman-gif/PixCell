@@ -1,0 +1,71 @@
+# Channel mapping + pack definitions for lif_to_stacks.py
+#
+# Channels are matched by LIF LUT colour name (case-insensitive), NOT by channel index,
+# because channel order differs between files (e.g. Blue,Yellow,Green,Red vs Blue,Green,Red,Yellow).
+#
+# Confirmed by the user (2026-12-03): DAPI=Blue, GFAP=Yellow, IBA1=Green, MAP2=Red.
+version: 1
+
+markers:               # marker -> LUT colour (applies to every LIF unless overridden in `files`)
+  dapi: Blue
+  gfap: Yellow
+  iba1: Green
+  map2: Red
+
+# Packed RGB definitions. Each of R/G/B names a marker, or null for an all-zero plane.
+# Contract: astroseg/channels.py  (R = main structural marker, G = auxiliary/zeros, B = DAPI).
+# G is zeros in both packs (user decision); MAP2 is recorded in provenance but not packed.
+packs:
+  astro:
+    R: gfap
+    G: null
+    B: dapi
+  microglia:
+    R: iba1
+    G: null
+    B: dapi
+
+# Per-stack percentile normalisation (same bounds for every plane of a stack, so z intensity is
+# not distorted; astroseg.channels.percentile_normalize_plane is per-plane and is NOT used
+# for z-stacks). Bounds are estimated once per stack/channel from `sample_planes` evenly spaced
+# planes, subsampled by `sample_stride` in x and y, and stored in provenance.json.
+normalization:
+  scope: stack
+  low_percentile: 1.0
+  high_percentile: 99.8
+  sample_planes: 8
+  sample_stride: 4
+  ignore_zero_for_bounds: false   # true would exclude exact zeros (mosaic padding) from the percentile
+
+output:
+  dtype: uint8                    # planes are percentile-normalised to [0,1] then scaled to 0..255
+  # tiled_pyramid : uncompressed 256px tiles + reduced-resolution IFDs. OpenSlide-readable (the platform's
+  #                 detector/evaluation workers call openslide directly), fast viewer, mpp stored in the TIFF.
+  #                 Not tifffile-memmappable: astroseg StackReader loads the whole plane (fine for <= 64 MB planes).
+  # tiled         : same without the pyramid (slow thumbnail/overview on big mosaics).
+  # strip         : contiguous, memory-mappable, but OpenSlide cannot open it (detector jobs would fail).
+  tiff: tiled_pyramid
+
+# Element selection (user decision): merged mosaics + non-tiled single-FOV elements.
+# Individual tile-scan sets (dimension M > 1), the *_merged_only.lif duplicates, 2D exports and the
+# 2-channel `ctr_gfap` image are skipped.
+selection:
+  require_markers: [dapi, gfap, iba1]    # element must have a LUT for each of these
+  max_tiles: 1                            # M must be 1 (merged mosaics and single FOV)
+  min_z_planes: 2
+  skip_files: ["240924_pltR_3DIV_merged_only.lif"]
+  skip_elements: ["ctr_gfap"]             # substring match, case-insensitive
+  include_elements: []                    # if non-empty: only these names (exact), per file name -> list below
+  per_file_include: {}                    # e.g. {"140126_pltAF.lif": ["3div_csf"]}
+
+# Donor / specimen / split. PLACEHOLDERS until the real donors are supplied.
+# All placeholders share split=train, so there is NO validation/test split and NO donor-leakage
+# protection until real IDs are provided. Replace and re-run `manifest-only` to update manifests.
+identity:
+  placeholder: true
+  donor_id_template: "UNASSIGNED_{lif_stem}"
+  specimen_id_template: "UNASSIGNED_{lif_stem}_{element}"
+  split: train
+
+# Optional per-file overrides (marker colours, donor, etc.), keyed by LIF basename.
+files: {}

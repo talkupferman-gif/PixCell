@@ -3,13 +3,19 @@
 import argparse
 import hashlib
 import json
+import sys
 import traceback
 from pathlib import Path
 
 import openslide
 
+# The whole-cell families re-run this script inside their own runtime interpreter,
+# which has no installed copy of the platform; resolve it from this release tree.
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
 from box_windows import infer, slide_window, windows
-from cellfinder import FAMILIES, REVISION, PREPROCESS
+
+from annotator_platform.services.detector_catalog import WHOLE_CELL, checkpoint_name
 
 
 def digest(path):
@@ -33,6 +39,16 @@ def reviewed_windows(tile):
         yield window, labels, clipped
 
 
+def load_family(family, runtime, checkpoint):
+    if family in WHOLE_CELL:
+        from whole_cell import load_detector
+
+        return load_detector(family, runtime, checkpoint)
+    from cellfinder import FAMILIES, REVISION, PREPROCESS
+
+    return FAMILIES[family](runtime, checkpoint), REVISION, PREPROCESS
+
+
 def run(directory):
     config = json.loads((directory / "config.json").read_text())
     output = directory / "output"
@@ -41,11 +57,28 @@ def run(directory):
     sha = digest(checkpoint)
     if config.get("sha256") and sha != config["sha256"]:
         raise ValueError("Registered checkpoint digest changed")
-    detector = FAMILIES[config["family"]](config["runtime"], checkpoint)
+    family = config["family"]
+    if family in WHOLE_CELL:
+        import os
+
+        runtime = Path(config["runtime"])
+        executable = runtime / "env/bin/python"
+        if Path(sys.prefix) != runtime / "env":
+            os.execv(executable, [str(executable), __file__, "--job-dir", str(directory)])
+    if config.get("require_cuda") and config["action"] == "cellfinder_train":
+        import torch
+
+        if not torch.cuda.is_available():
+            raise RuntimeError(
+                "CUDA is required for detector fine-tuning but is not available on this node"
+            )
+    detector, revision, preprocessing = load_family(
+        family, config["runtime"], checkpoint
+    )
     provenance = dict(
         sha256=sha,
-        code_revision=REVISION,
-        preprocessing=PREPROCESS,
+        code_revision=revision,
+        preprocessing=preprocessing,
         window=1024,
         stride=768,
         scale=1,
@@ -82,6 +115,7 @@ def run(directory):
 
         baseline = evaluate(detector, config["snapshot"], output / "parent")
         optimizer = detector.optimizer(config["lr"])
+        loss = 0.0
         for epoch in range(config["epochs"]):
             count = 0
             positives = 0
@@ -90,6 +124,8 @@ def run(directory):
                     continue
                 with openslide.OpenSlide(tile["slide"]) as slide:
                     for window, labels, clipped in reviewed_windows(tile):
+                        if family in WHOLE_CELL and clipped:
+                            continue
                         loss = detector.train_step(
                             slide_window(slide, window), labels, optimizer, clipped
                         )
@@ -97,17 +133,17 @@ def run(directory):
                         positives += len(labels)
             if not positives:
                 raise ValueError(
-                    "No fully contained training boxes in eligible reviewed windows"
+                    "No usable positive windows. Include reviewed cells with space around their boxes."
                 )
             print(f"epoch={epoch + 1} windows={count} last_loss={loss:.6f}", flush=True)
-        child = output / "cellfinder.pt"
+        child = output / checkpoint_name(family)
         detector.save(child)
         del optimizer, detector
-        reloaded = FAMILIES[config["family"]](config["runtime"], child)
+        reloaded, _, _ = load_family(family, config["runtime"], child)
         evaluated = evaluate(reloaded, config["snapshot"], output / "child")
         result = dict(
             kind="train",
-            architecture=config["family"],
+            architecture=family,
             name=config["name"],
             parent_model_id=config["model_id"],
             checkpoint=str(child),

@@ -1,0 +1,8 @@
+{
+  "_comment": "Numbers read from the LIF XML headers by the user (task section 2.2). Per element the value must be one of the listed pixel sizes / |z steps| and nz within [min,max].",
+  "240924_plate_R_3DIV.lif": {"pixel_size_um": [0.568, 0.284], "abs_z_step_um": [1.04, 0.36], "nz": [19, 33], "tol_pixel_um": 0.01, "tol_z_um": 0.02},
+  "240924_pltR_3DIV_merged_only.lif": {"pixel_size_um": [0.568, 0.284], "abs_z_step_um": [1.04, 0.36], "nz": [19, 33], "tol_pixel_um": 0.01, "tol_z_um": 0.02},
+  "140126_pltAF.lif": {"pixel_size_um": [0.446], "abs_z_step_um": [1.04], "nz": [18, 50], "tol_pixel_um": 0.01, "tol_z_um": 0.02},
+  "270324.lif": {"pixel_size_um": [0.446], "abs_z_step_um": [1.04], "nz": [53, 117], "tol_pixel_um": 0.01, "tol_z_um": 0.02},
+  "8div.lif": {"pixel_size_um": [0.505], "abs_z_step_um": [0.899], "nz": [50, 61], "tol_pixel_um": 0.01, "tol_z_um": 0.02}
+}

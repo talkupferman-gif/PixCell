@@ -1,0 +1,5 @@
+# Extra packages for LIF conversion, installed into the lif_env overlay venv.
+# Everything else (numpy, tifffile, pillow, pyyaml, torch, ...) comes from the
+# cellannotator conda env that the pilot already uses (--system-site-packages).
+readlif>=0.6.5
+pytest>=8

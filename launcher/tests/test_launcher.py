@@ -1,0 +1,71 @@
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+import pixcell_launcher as launcher  # noqa: E402
+
+
+class DurationTests(unittest.TestCase):
+    def test_formats(self):
+        self.assertEqual(launcher.parse_slurm_duration("1-02:03:04"), 93784)
+        self.assertEqual(launcher.parse_slurm_duration("7:59:12"), 28752)
+        self.assertEqual(launcher.parse_slurm_duration("59:12"), 3552)
+        self.assertIsNone(launcher.parse_slurm_duration("UNLIMITED"))
+        self.assertIsNone(launcher.parse_slurm_duration(""))
+
+    def test_format_duration(self):
+        self.assertEqual(launcher.format_duration(7 * 3600 + 5 * 60), "7h 05m")
+        self.assertEqual(launcher.format_duration(5 * 86400), "5d 0h")
+        self.assertEqual(launcher.format_duration(None), "unknown")
+
+
+class StatusTests(unittest.TestCase):
+    def test_running_with_successor(self):
+        status = launcher.parse_status(
+            "Welcome banner\nPIXCELL:PORT|18781\n"
+            "PIXCELL:JOB|123|RUNNING|node042|7:59:12\n"
+            "PIXCELL:NEXT|124|PENDING|(Dependency)|1-00:00:00\n")
+        self.assertEqual(status.port, 18781)
+        self.assertEqual((status.job.job_id, status.job.state, status.job.node), ("123", "RUNNING", "node042"))
+        self.assertEqual(status.job.seconds_left, 28752)
+        self.assertEqual(status.successor.state, "PENDING")
+        self.assertEqual(status.successor.node, "")
+
+    def test_no_job(self):
+        status = launcher.parse_status("PIXCELL:PORT|18780\nPIXCELL:JOB||\nPIXCELL:NEXT||\n")
+        self.assertIsNone(status.job)
+        self.assertIsNone(status.successor)
+        self.assertEqual(status.port, 18780)
+
+    def test_stale_job_id_without_info_is_none(self):
+        self.assertIsNone(launcher.parse_status("PIXCELL:JOB|55|\n").job)
+
+    def test_squeue_error_state(self):
+        status = launcher.parse_status("PIXCELL:JOB|55|ERR|squeue failed\n")
+        self.assertEqual(status.job.state, "ERR")
+
+    def test_first_node_of_list(self):
+        status = launcher.parse_status("PIXCELL:JOB|9|RUNNING|a1,a2|10:00\n")
+        self.assertEqual(status.job.node, "a1")
+
+
+class GrantAndUrlTests(unittest.TestCase):
+    CODE = "A" * 43
+
+    def test_grant_ignores_noise(self):
+        self.assertEqual(launcher.parse_grant(f"INFO something\n{self.CODE}\n"), self.CODE)
+        self.assertIsNone(launcher.parse_grant("nothing here\n"))
+
+    def test_url(self):
+        url = launcher.build_app_url(18780, self.CODE, "/stacks/1/cascade")
+        self.assertEqual(
+            url, f"http://127.0.0.1:18780/login#ssh={self.CODE}&next=%2Fstacks%2F1%2Fcascade")
+
+    def test_url_rejects_open_redirects(self):
+        self.assertTrue(launcher.build_app_url(1, self.CODE, "//evil.example").endswith("next=%2F"))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -12,6 +12,7 @@ from annotator_platform.db.models import Job, JobStatus, ModelRegistry, Suggesti
 from annotator_platform.scheduler.base import get_scheduler
 
 MISSING_COMPLETION = "Scheduler finished without a validated worker completion marker"
+ACTIVE_JOB_STATUSES = frozenset({JobStatus.waiting, JobStatus.queued, JobStatus.running})
 
 
 def create_and_submit_job(
@@ -155,6 +156,8 @@ def _refresh_job_status(db: Session, job: Job) -> Job:
 
 
 def cancel_job(db: Session, job: Job) -> Job:
+    if job.status not in ACTIVE_JOB_STATUSES:
+        return job
     if job.scheduler_id:
         get_scheduler().cancel(job.scheduler_id)
     job.status = JobStatus.canceled

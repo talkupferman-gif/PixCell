@@ -704,7 +704,12 @@ def train_detector(
         user_id=user.id,
         command=["python", str(worker), "--job-dir", "."],
     )
-    return dict(id=job.id, status=job.status, dataset=str(dataset))
+    return dict(
+        id=job.id,
+        status=job.status,
+        dataset=str(dataset),
+        split_basis=json.loads(dataset.read_text(encoding="utf-8"))["split_basis"],
+    )
 
 
 @router.post("/projects/{project_id}/jobs/train-segmenter")
@@ -739,4 +744,10 @@ def train_segmenter(
         user_id=user.id,
         command=["python", str(worker), "--job-dir", "."],
     )
-    return dict(id=job.id, status=job.status, dataset=str(dataset), depth=depth)
+    return dict(
+        id=job.id,
+        status=job.status,
+        dataset=str(dataset),
+        depth=depth,
+        split_basis=json.loads(dataset.read_text(encoding="utf-8"))["split_basis"],
+    )

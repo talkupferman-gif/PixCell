@@ -3,7 +3,7 @@ set -euo pipefail
 umask 007
 release=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)
 project=$(cd "$release/../.." && pwd -P)
-state="$project/.pilot"
+state=$(cd "${PILOT_STATE:-$project/.pilot}" && pwd -P)
 test -f "$state/config.yaml"
 exec 9>"$state/service.lock"
 flock -x 9
@@ -16,7 +16,7 @@ if [[ -s "$state/service.job" ]]; then
     fi
 fi
 job=$(sbatch --parsable --partition=elscn.q --nodes=1 --ntasks=1 --cpus-per-task=2 \
-    --mem=4G --time="${1:-08:00:00}" --job-name=astroseg-pilot \
+    --mem=4G --time="${1:-08:00:00}" --job-name="astroseg-pilot${PILOT_STATE:+-staging}" \
     --chdir="$release/platform" --output="$state/service-%j.log" \
     "$release/platform/scripts/serve_pilot.sh" "$release" "$state")
 job=${job%%;*}

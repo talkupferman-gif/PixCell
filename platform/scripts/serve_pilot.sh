@@ -7,5 +7,9 @@ host=127.0.0.1
 if [[ -s "$2/bind-host" ]]; then
     host=$(<"$2/bind-host")
 fi
+port=18780
+if [[ -s "$2/port" ]]; then
+    port=$(<"$2/port")
+fi
 exec "$1/venv/bin/python" -m uvicorn annotator_platform.app:app \
-    --host "$host" --port 18780 --workers 1 --no-access-log --no-proxy-headers
+    --host "$host" --port "$port" --workers 1 --no-access-log --no-proxy-headers

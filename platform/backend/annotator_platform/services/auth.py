@@ -78,6 +78,15 @@ def get_current_user(
     return user
 
 
+def site_admin_usernames() -> set[str]:
+    auth = get_settings().auth
+    return {auth.bootstrap_admin_user, *auth.site_admins} - {GUEST_USERNAME}
+
+
+def is_site_admin(user: User) -> bool:
+    return bool(user.is_active) and user.username in site_admin_usernames()
+
+
 def require_user(db: Session, username: str, password: str) -> User:
     user = db.scalar(select(User).where(User.username == username))
     if user is None or user.username == GUEST_USERNAME or not user.is_active or not verify_password(password, user.password_hash):

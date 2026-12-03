@@ -10,11 +10,12 @@ from pydantic_settings import BaseSettings
 
 
 ROOT = Path(__file__).resolve().parents[2]
+INSECURE_DEFAULT = "change-me"
 
 
 class AppCfg(BaseModel):
     name: str = "AstroSeg Annotator"
-    secret_key: str = "change-me"
+    secret_key: str = INSECURE_DEFAULT
     public_base_url: str = "http://127.0.0.1:8080"
     frontend_dist: Path | None = None
     allowed_clients: list[str] = Field(default_factory=list)
@@ -23,6 +24,9 @@ class AppCfg(BaseModel):
 
 class DatabaseCfg(BaseModel):
     url: str = f"sqlite:///{ROOT / 'var' / 'annotator.db'}"
+    # WAL needs shared memory and is unsafe on network filesystems such as /ems.
+    sqlite_wal: bool = False
+    sqlite_busy_timeout_ms: int = 15000
 
 
 class StorageCfg(BaseModel):
@@ -41,7 +45,9 @@ class AuthCfg(BaseModel):
     self_service_project_id: str | None = None
     session_hours: int = 168
     bootstrap_admin_user: str = "admin"
-    bootstrap_admin_password: str = "change-me"
+    bootstrap_admin_password: str = INSECURE_DEFAULT
+    # Usernames that administer every project; the bootstrap admin always does.
+    site_admins: list[str] = Field(default_factory=list)
 
 
 class SchedulerCfg(BaseModel):

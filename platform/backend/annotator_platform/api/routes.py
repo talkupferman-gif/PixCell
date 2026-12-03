@@ -42,7 +42,7 @@ from annotator_platform.db.models import (
     WorkRegion,
 )
 from annotator_platform.db.simple_flow import CellSet, DetectionTile, StackTrash
-from annotator_platform.db.session import get_db
+from annotator_platform.db.session import get_db, sync_site_admins
 from annotator_platform.services.annotations import (
     apply_operation,
     get_revision,
@@ -53,9 +53,11 @@ from annotator_platform.services.auth import (
     create_token,
     get_current_user,
     hash_password,
+    is_site_admin,
     require_user,
 )
 from annotator_platform.services.jobs import (
+    ACTIVE_JOB_STATUSES,
     cancel_job,
     create_and_submit_job,
     refresh_job_status,
@@ -75,12 +77,12 @@ async def authorize_request(request: Request, db: Session = Depends(get_db)):
 
     user = get_current_user(await HTTPBearer()(request), db)
     guest = user.username == GUEST_USERNAME
-    if guest and (request.method != "GET" or request.scope["route"].path.removeprefix("/api") not in GUEST_READ_ROUTES):
+    route = request.scope.get("route")
+    route_path = route.path.removeprefix("/api") if route is not None else ""
+    if guest and (request.method != "GET" or route_path not in GUEST_READ_ROUTES):
         raise HTTPException(403, "Guest access is read-only. Create an account to make changes.")
-    if (
-        request.url.path == "/api/auth/users"
-        and user.username != get_settings().auth.bootstrap_admin_user
-    ):
+    site_admin = is_site_admin(user)
+    if (request.method, route_path) in GLOBAL_ADMIN_ROUTES and not site_admin:
         raise HTTPException(403, "Administrator required")
     projects = set()
     stacks = set()
@@ -132,7 +134,9 @@ async def authorize_request(request: Request, db: Session = Depends(get_db)):
         if not tile:
             raise HTTPException(404)
         projects.add(db.get(SourceStack, tile.stack_id).project_id)
-    if identifiers.get("cell_id"):
+    # Other routes (e.g. model suggestions) use cell_id for identifiers that are not cell sets.
+    cell = None
+    if identifiers.get("cell_id") and route_path.startswith("/cell-sets/"):
         cell = db.get(CellSet, identifiers["cell_id"])
         if not cell:
             raise HTTPException(404)
@@ -142,7 +146,7 @@ async def authorize_request(request: Request, db: Session = Depends(get_db)):
     for key, model in (("plane_id", StackPlane), ("tile_id", DetectionTile), ("region_id", WorkRegion), ("suggestion_set_id", SuggestionSet)):
         if identifiers.get(key):
             stacks.add(db.get(model, identifiers[key]).stack_id)
-    if identifiers.get("cell_id"):
+    if cell is not None:
         stacks.add(cell.source_stack_id)
     if isinstance(body, dict):
         for key, model, column in (("tile_ids", DetectionTile, DetectionTile.stack_id), ("cell_ids", CellSet, CellSet.source_stack_id)):
@@ -156,13 +160,19 @@ async def authorize_request(request: Request, db: Session = Depends(get_db)):
         raise HTTPException(410, "This stack is in Trash. A project owner or admin can restore it.")
     if guest and any(p != get_settings().auth.self_service_project_id for p in projects):
         raise HTTPException(403, "This project is unavailable to guests")
+    roles = {}
     for project in projects:
-        if not db.scalar(
+        member = db.scalar(
             select(ProjectMember).where(
                 ProjectMember.project_id == project, ProjectMember.user_id == user.id
             )
-        ):
+        )
+        if not member:
             raise HTTPException(403, "Project membership required")
+        roles[project] = member.role
+    if (request.method, route_path) in MANAGER_ROUTES and not site_admin:
+        if not roles or any(r not in (Role.owner, Role.admin) for r in roles.values()):
+            raise HTTPException(403, "A project owner or admin is required")
 
 
 GUEST_READ_ROUTES = {
@@ -173,6 +183,35 @@ GUEST_READ_ROUTES = {
     "/detection-tiles/{tile_id}/image", "/projects/{project_id}/cell-sets",
     "/cell-sets/{cell_id}", "/cell-sets/{cell_id}/image/{plane_key}",
     "/cell-sets/{cell_id}/mask/{plane_key}",
+}
+
+# Server-wide actions: browsing cluster folders, creating projects and accounts.
+GLOBAL_ADMIN_ROUTES = {
+    ("POST", "/auth/users"),
+    ("POST", "/files/browse"),
+    ("GET", "/files/preview"),
+    ("POST", "/projects"),
+}
+
+# Project settings, server data imports, datasets and GPU/CPU jobs. Editors only annotate.
+MANAGER_ROUTES = {
+    ("PATCH", "/projects/{project_id}/detector-settings"),
+    ("POST", "/projects/{project_id}/stacks"),
+    ("POST", "/projects/{project_id}/jobs/train"),
+    ("POST", "/projects/{project_id}/jobs/predict"),
+    ("POST", "/jobs/{job_id}/cancel"),
+    ("POST", "/projects/{project_id}/box-detectors"),
+    ("POST", "/projects/{project_id}/box-detectors/train"),
+    ("POST", "/detection-tiles/{tile_id}/detector-runs"),
+    ("POST", "/detection-tiles/{tile_id}/detector-runs/{job_id}/retry"),
+    ("POST", "/projects/{project_id}/cascade/datasets"),
+    ("POST", "/projects/{project_id}/cascade/jobs"),
+    ("POST", "/projects/{project_id}/datasets/prepare"),
+    ("POST", "/projects/{project_id}/jobs/pseudo-labels"),
+    ("POST", "/projects/{project_id}/datasets/guided"),
+    ("POST", "/projects/{project_id}/cell-sets/import"),
+    ("POST", "/projects/{project_id}/jobs/train-detector"),
+    ("POST", "/projects/{project_id}/jobs/train-segmenter"),
 }
 
 router = APIRouter(dependencies=[Depends(authorize_request)])
@@ -279,6 +318,7 @@ def create_user(
     )
     db.add(u)
     db.commit()
+    sync_site_admins(db)
     return {"id": u.id, "username": u.username}
 
 
@@ -387,6 +427,7 @@ def create_project(
         thumb_path.write_bytes(thumb_bytes)
         project.thumbnail_path = str(thumb_path)
     db.commit()
+    sync_site_admins(db)
     db.refresh(project)
     return {"id": project.id, "name": project.name}
 
@@ -955,6 +996,9 @@ def job_cancel(
     job = db.get(Job, job_id)
     if not job:
         raise HTTPException(404)
+    refresh_job_status(db, job)
+    if job.status not in ACTIVE_JOB_STATUSES:
+        raise HTTPException(409, f"This job has already {job.status.value}")
     cancel_job(db, job)
     return {"id": job.id, "status": job.status.value}
 

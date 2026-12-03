@@ -1,17 +1,24 @@
 from __future__ import annotations
 
+import os
 from collections.abc import Generator
 
-from sqlalchemy import create_engine, select
+from sqlalchemy import create_engine, event, select
 from sqlalchemy.orm import Session, sessionmaker
 
-from annotator_platform.config import get_settings
-from annotator_platform.db.models import Base, User
+from annotator_platform.config import INSECURE_DEFAULT, get_settings
+from annotator_platform.db.models import Base, Project, ProjectMember, Role, User
 from annotator_platform.db import cascade as _cascade_tables  # register additive tables
 from annotator_platform.db import simple_flow as _simple_flow_tables  # noqa: F401
 
 _engine = None
 SessionLocal = None
+
+ALLOW_INSECURE_ENV = "ANNOTATOR_ALLOW_INSECURE_DEFAULTS"
+
+
+def _insecure_allowed() -> bool:
+    return os.environ.get(ALLOW_INSECURE_ENV) == "1"
 
 
 def init_db(*, reset: bool = False) -> None:
@@ -23,6 +30,11 @@ def init_db(*, reset: bool = False) -> None:
         SessionLocal = None
         _engine = None
     settings = get_settings()
+    if settings.app.secret_key == INSECURE_DEFAULT and not _insecure_allowed():
+        raise RuntimeError(
+            f"app.secret_key is still the default {INSECURE_DEFAULT!r}. Set a random "
+            f"secret in the configuration, or set {ALLOW_INSECURE_ENV}=1 for local testing."
+        )
     settings.storage_root.mkdir(parents=True, exist_ok=True)
     (settings.storage_root / "masks").mkdir(exist_ok=True)
     (settings.storage_root / "snapshots").mkdir(exist_ok=True)
@@ -41,12 +53,36 @@ def init_db(*, reset: bool = False) -> None:
         Path(db_path).parent.mkdir(parents=True, exist_ok=True)
 
     _engine = create_engine(url, connect_args=connect_args, future=True)
+    if url.startswith("sqlite"):
+        _configure_sqlite(_engine)
     SessionLocal = sessionmaker(
         bind=_engine, autoflush=False, autocommit=False, future=True
     )
-    Base.metadata.create_all(_engine)
-    _ensure_project_detector_columns(_engine)
-    _bootstrap_admin()
+    try:
+        Base.metadata.create_all(_engine)
+        _ensure_project_detector_columns(_engine)
+        _bootstrap_admin()
+        with SessionLocal() as db:
+            sync_site_admins(db)
+    except BaseException:
+        _engine.dispose()
+        SessionLocal = None
+        _engine = None
+        raise
+
+
+def _configure_sqlite(engine) -> None:
+    db = get_settings().database
+    timeout = int(db.sqlite_busy_timeout_ms)
+    wal = db.sqlite_wal
+
+    @event.listens_for(engine, "connect")
+    def _pragmas(dbapi_connection, _record) -> None:
+        cursor = dbapi_connection.cursor()
+        cursor.execute(f"PRAGMA busy_timeout={timeout}")
+        if wal:
+            cursor.execute("PRAGMA journal_mode=WAL")
+        cursor.close()
 
 
 def _ensure_project_detector_columns(engine) -> None:
@@ -85,6 +121,11 @@ def _bootstrap_admin() -> None:
         )
         if existing:
             return
+        if settings.auth.bootstrap_admin_password == INSECURE_DEFAULT and not _insecure_allowed():
+            raise RuntimeError(
+                f"auth.bootstrap_admin_password is still the default {INSECURE_DEFAULT!r}. "
+                f"Set a password in the configuration, or set {ALLOW_INSECURE_ENV}=1 for local testing."
+            )
         user = User(
             username=settings.auth.bootstrap_admin_user,
             display_name="Admin",
@@ -92,6 +133,37 @@ def _bootstrap_admin() -> None:
         )
         db.add(user)
         db.commit()
+
+
+def sync_site_admins(db: Session) -> None:
+    """Give every active site admin the admin role in every project.
+
+    Owners keep their role; editors are promoted. Commits the session.
+    """
+    from annotator_platform.services.auth import site_admin_usernames
+
+    users = db.scalars(
+        select(User).where(
+            User.username.in_(site_admin_usernames()), User.is_active.is_(True)
+        )
+    ).all()
+    if not users:
+        return
+    project_ids = db.scalars(select(Project.id)).all()
+    for user in users:
+        memberships = {
+            m.project_id: m
+            for m in db.scalars(
+                select(ProjectMember).where(ProjectMember.user_id == user.id)
+            )
+        }
+        for project_id in project_ids:
+            member = memberships.get(project_id)
+            if member is None:
+                db.add(ProjectMember(project_id=project_id, user_id=user.id, role=Role.admin))
+            elif member.role == Role.editor:
+                member.role = Role.admin
+    db.commit()
 
 
 def get_db() -> Generator[Session, None, None]:

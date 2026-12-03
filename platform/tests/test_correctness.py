@@ -93,10 +93,10 @@ def test_project_membership_and_websocket(client, auth_header, fixture_dir):
     client.post(
         "/api/auth/users",
         headers=auth_header,
-        json={"username": "outsider", "password": "password"},
+        json={"username": "outsider", "password": "outsider-password"},
     )
     token = client.post(
-        "/api/auth/login", json={"username": "outsider", "password": "password"}
+        "/api/auth/login", json={"username": "outsider", "password": "outsider-password"}
     ).json()["access_token"]
     assert (
         client.get(

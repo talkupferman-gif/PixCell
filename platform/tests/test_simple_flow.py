@@ -106,7 +106,8 @@ def test_simple_flow_api_smoke(tmp_path, monkeypatch):
         database={"url": f"sqlite:///{db_path}"},
         storage={"root": str(storage)},
         source={"permitted_roots": [str(fixtures)]},
-        app={"secret_key": "test", "cors_origins": ["http://test"]},
+        app={"secret_key": "test-secret-key-32bytes-minimum!!", "cors_origins": ["http://test"]},
+        auth={"bootstrap_admin_password": "simple-flow-test-pass"},
         scheduler={"adapter": "local"},
     )
     set_settings_override(settings)
@@ -148,7 +149,7 @@ def test_simple_flow_api_smoke(tmp_path, monkeypatch):
 
     app = create_app()
     client = TestClient(app)
-    token = client.post("/api/auth/login", json={"username": "admin", "password": "change-me"}).json()[
+    token = client.post("/api/auth/login", json={"username": "admin", "password": "simple-flow-test-pass"}).json()[
         "access_token"
     ]
     headers = {"Authorization": f"Bearer {token}"}

@@ -50,6 +50,57 @@ ssh -N -L 127.0.0.1:18780:COMPUTE_NODE:18780 YOUR_CLUSTER_LOGIN
 The cluster owner can find `COMPUTE_NODE` with
 `squeue -j "$(cat .pilot/service.job)" -o "%i %T %N"` from the project directory.
 
+## Roles and administrators
+
+Editors annotate: boxes, masks, completing tiles and cells, grades and proposal
+review. Project owners and admins can also change project settings, add stacks,
+import cell folders, freeze datasets, and start or cancel training, prediction
+and detector jobs. Pass `--role admin` to `add_pilot_member.py` to grant this.
+
+Site administrators manage every project, and they alone can browse cluster
+folders, create projects and create accounts. The bootstrap `admin` account is
+always one. Add the others to `.pilot/config.yaml`, using their app usernames:
+
+```yaml
+auth:
+  site_admins: [segev.munitz, tal.kupferman]
+```
+
+They receive the admin role in every project when the service starts, when a
+project is created, and when `add_pilot_member.py` runs.
+
+The service refuses to start while `app.secret_key` or the first-run
+`auth.bootstrap_admin_password` is still `change-me`. For a throwaway local test
+only, set `ANNOTATOR_ALLOW_INSECURE_DEFAULTS=1`.
+
+## Releasing a new version
+
+Each version lives in its own `.releases/NAME` folder and `current` links to the
+live one, so a new version never overwrites the previous one.
+
+1. Clone the new version into `.releases/NAME`, create its `venv`, and install
+   `platform` and `astroseg` into it.
+2. Back up the database, which is safe even while the service runs:
+   `current/venv/bin/python -c "import sqlite3; sqlite3.connect('.pilot/annotator.db').backup(sqlite3.connect('.pilot/annotator.db.bak'))"`
+3. Try it on a copy first. Create `.pilot-staging` with copies of `config.yaml`,
+   `bind-host` if present, and the database backup. In that `config.yaml`:
+   - point `database.url` at the copied database and `storage.root` at an empty
+     or copied folder, so staging edits never reach live data;
+   - point `app.frontend_dist`, `scheduler.python_env` and
+     `astroseg.package_path` at `.releases/NAME` (they hold absolute release paths);
+   - add `auth.site_admins`.
+
+   Write a free port such as `18781` into `.pilot-staging/port`, then submit it:
+   `PILOT_STATE=.pilot-staging .releases/NAME/platform/scripts/start_pilot.sh`.
+   Tunnel to that port, test, then `scancel "$(cat .pilot-staging/service.job)"`
+   and close the tunnel.
+4. Go live: `scancel "$(cat .pilot/service.job)"`, update the same three release
+   paths and `auth.site_admins` in `.pilot/config.yaml`, run
+   `ln -sfn .releases/NAME current`, then start the pilot as usual.
+5. To roll back, stop the job, restore the previous release paths in
+   `.pilot/config.yaml`, link `current` to the previous release, and start again.
+   The database schema is unchanged, so the previous release reads it as is.
+
 ## Pilot operation
 
 The launcher reuses the CPU allocation or submits a new eight-hour one

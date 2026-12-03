@@ -6,6 +6,7 @@ import json
 import math
 import shutil
 import uuid
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
@@ -13,13 +14,45 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from annotator_platform.config import get_settings
+from annotator_platform.db.cascade import CascadeItem
 from annotator_platform.db.models import SourceStack, StackPlane
 from annotator_platform.db.simple_flow import CellSet, DetectionTile
+
+# split_basis values written to dataset.json:
+#   "donor": train and validation come from different real donors (stack setup donor IDs).
+#   "slide": different slides, but donors are unknown or shared.
+#   "cell":  validation cells may come from the same slide as training cells.
+#   "none":  no validation split.
 
 
 def _write_json(path: Path, data: dict[str, Any]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+
+def _stack_donor(db: Session, stack_id: str) -> str:
+    """Real donor ID from the stack setup, or "" when it was never entered."""
+    item = db.scalar(
+        select(CascadeItem).where(
+            CascadeItem.stack_id == stack_id, CascadeItem.key == "settings"
+        )
+    )
+    if item is None:
+        return ""
+    try:
+        donor = json.loads(item.payload).get("donor_id")
+    except (ValueError, AttributeError):
+        return ""
+    return donor.strip() if isinstance(donor, str) else ""
+
+
+def _validation_groups(groups: Iterable[str], val_fraction: float) -> set[str]:
+    """Pick whole groups for validation, always leaving at least one for training."""
+    ordered = sorted(set(groups))
+    if len(ordered) < 2 or val_fraction <= 0:
+        return set()
+    n_val = min(len(ordered) - 1, max(1, math.floor(len(ordered) * val_fraction)))
+    return set(ordered[:n_val])
 
 
 def build_detector_dataset(
@@ -57,8 +90,15 @@ def build_detector_dataset(
         by_stack.setdefault(tile.stack_id, []).append(tile)
 
     stack_ids = list(by_stack.keys())
-    n_val = int(math.floor(len(stack_ids) * val_fraction)) if len(stack_ids) > 1 else 0
-    val_ids = set(stack_ids[:n_val])
+    donors = {sid: _stack_donor(db, sid) for sid in stack_ids}
+    groups = {sid: donors[sid] or f"stack-{sid[:8]}" for sid in stack_ids}
+    split_basis = "donor" if all(donors.values()) else "slide"
+    if len(set(groups.values())) < 2:
+        groups = {sid: f"stack-{sid[:8]}" for sid in stack_ids}
+        split_basis = "slide"
+    val_groups = _validation_groups(groups.values(), val_fraction)
+    if not val_groups:
+        split_basis = "none"
 
     entries = []
     for index, stack_id in enumerate(stack_ids):
@@ -139,14 +179,17 @@ def build_detector_dataset(
             dict(
                 manifest=f"{out.name}/stack.json",
                 annotations=f"{out.name}/annotations.json",
-                donor_id=f"stack-{stack_id[:8]}",
-                split="val" if stack_id in val_ids else "train",
+                donor_id=groups[stack_id],
+                split="val" if groups[stack_id] in val_groups else "train",
             )
         )
 
-    if not any(e["split"] == "train" for e in entries):
-        entries[0]["split"] = "train"
-    dataset = dict(format="astroseg-cascade-dataset", schema_version=1, stacks=entries)
+    dataset = dict(
+        format="astroseg-cascade-dataset",
+        schema_version=1,
+        split_basis=split_basis,
+        stacks=entries,
+    )
     path = root / "dataset.json"
     _write_json(path, dataset)
     return path
@@ -184,8 +227,27 @@ def build_segmenter_dataset(
     root = settings.storage_root / "simple_datasets" / project_id / f"seg_{uuid.uuid4().hex}"
     root.mkdir(parents=True)
 
-    n_val = int(math.floor(len(cells) * val_fraction)) if len(cells) > 1 else 0
-    val_ids = {c.id for c in cells[:n_val]}
+    stack_donors = {
+        sid: _stack_donor(db, sid) for sid in {c.source_stack_id for c in cells if c.source_stack_id}
+    }
+    groups = {
+        c.id: (stack_donors[c.source_stack_id] or f"stack-{c.source_stack_id[:8]}")
+        if c.source_stack_id
+        else f"cell-{c.id[:8]}"
+        for c in cells
+    }
+    if all(c.source_stack_id and stack_donors[c.source_stack_id] for c in cells):
+        split_basis = "donor"
+    elif all(c.source_stack_id for c in cells):
+        split_basis = "slide"
+    else:
+        split_basis = "cell"
+    if len(set(groups.values())) < 2:
+        groups = {c.id: f"cell-{c.id[:8]}" for c in cells}
+        split_basis = "cell"
+    val_groups = _validation_groups(groups.values(), val_fraction)
+    if not val_groups:
+        split_basis = "none"
     entries = []
 
     for index, cell in enumerate(cells):
@@ -276,16 +338,19 @@ def build_segmenter_dataset(
             dict(
                 manifest=f"{out.name}/stack.json",
                 annotations=f"{out.name}/annotations.json",
-                donor_id=f"cell-{cell.id[:8]}",
-                split="val" if cell.id in val_ids else "train",
+                donor_id=groups[cell.id],
+                split="val" if groups[cell.id] in val_groups else "train",
             )
         )
 
-    if not any(e["split"] == "train" for e in entries):
-        entries[0]["split"] = "train"
     path = root / "dataset.json"
     _write_json(
         path,
-        dict(format="astroseg-cascade-dataset", schema_version=1, stacks=entries),
+        dict(
+            format="astroseg-cascade-dataset",
+            schema_version=1,
+            split_basis=split_basis,
+            stacks=entries,
+        ),
     )
     return path, depth

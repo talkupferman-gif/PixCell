@@ -15,9 +15,14 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("username")
     parser.add_argument("--project", action="append", required=True, help="Exact project name")
+    parser.add_argument(
+        "--role", choices=[Role.editor.value, Role.admin.value], default=Role.editor.value,
+        help="editor annotates; admin also manages settings, datasets and jobs",
+    )
     args = parser.parse_args()
     if not re.fullmatch(r"[A-Za-z0-9._-]{1,64}", args.username):
         parser.error("Use a username of 1 to 64 letters, numbers, periods, underscores or hyphens.")
+    role = Role(args.role)
     session.init_db()
     with session.SessionLocal() as db:
         projects = []
@@ -46,9 +51,16 @@ def main():
                 ProjectMember.project_id == project.id, ProjectMember.user_id == user.id,
             ))
             if existing is None:
-                db.add(ProjectMember(project_id=project.id, user_id=user.id, role=Role.editor))
+                db.add(ProjectMember(project_id=project.id, user_id=user.id, role=role))
+            elif existing.role == Role.editor and role == Role.admin:
+                existing.role = Role.admin
         db.commit()
-        print(f"{args.username} has access to {len(projects)} selected project(s).")
+        session.sync_site_admins(db)
+        for project in projects:
+            granted = db.scalar(select(ProjectMember.role).where(
+                ProjectMember.project_id == project.id, ProjectMember.user_id == user.id,
+            ))
+            print(f"{args.username} is {granted.value} in {project.name!r}.")
 
 
 if __name__ == "__main__":

@@ -106,6 +106,33 @@ live one, so a new version never overwrites the previous one.
    `current` to the previous release, and start again. The database schema is
    unchanged, so the previous release reads it as is.
 
+### How people pick up a new version (PixCell.exe)
+
+Everyone who has the app open at the same time shares one node, so they all run
+the same release. Each running `PixCell.exe` keeps a small lease file in
+`.pilot/clients/` (touched every two minutes); a lease counts as "open" for 30
+minutes after its last touch.
+
+- A click while someone else has the app open joins the running node, whatever
+  `current` points to. Reconnects after a network drop or sleep never replace a node.
+- A click when nobody else has the app open stops the running node and starts a
+  new one from `current`, so a newly linked release is picked up by the next
+  click. The same happens when the last person closes the app.
+- A node is stopped by writing its job id into `.pilot/stop-requested`. The
+  watchdog in `serve_pilot.sh` (checked every 10 seconds) sees it and stops the
+  server, so the job ends even when the person who clicked is not the job owner.
+  A node started from a release that predates the watchdog ignores the flag; the
+  launcher then tries `scancel`, and after about 2.5 minutes joins the old node
+  with a warning.
+- The queued successor job runs the same release as the running node and ends
+  immediately if nobody has the app open when it starts, so a handover at the
+  time limit never switches versions under people who are working.
+
+So to publish: unpack the release, link `current`, and tell people to close and
+reopen the app. If you need to move everyone sooner, do step 4 above.
+Releases must include the current `serve_pilot.sh`, or nodes cannot be stopped
+remotely.
+
 ## Pilot operation
 
 The launcher reuses the CPU allocation or submits a new eight-hour one

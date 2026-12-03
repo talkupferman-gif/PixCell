@@ -51,6 +51,38 @@ class StatusTests(unittest.TestCase):
         self.assertEqual(status.job.node, "a1")
 
 
+class SharedNodeTests(unittest.TestCase):
+    def test_clients_release_action(self):
+        status = launcher.parse_status(
+            "PIXCELL:ACTION|join\nPIXCELL:PORT|18780\n"
+            "PIXCELL:JOB|7|RUNNING|n1|1:00:00\nPIXCELL:NEXT||\n"
+            "PIXCELL:CLIENTS|3\nPIXCELL:RELEASE|20261203-abc\n")
+        self.assertEqual((status.action, status.clients, status.release), ("join", 3, "20261203-abc"))
+
+    def test_missing_fields_default(self):
+        status = launcher.parse_status("PIXCELL:JOB|7|RUNNING|n1|1:00:00\n")
+        self.assertIsNone(status.clients)
+        self.assertEqual((status.action, status.release), ("", ""))
+
+    def test_bad_clients_value_ignored(self):
+        self.assertIsNone(launcher.parse_status("PIXCELL:CLIENTS|many\n").clients)
+
+    def test_describe_people(self):
+        self.assertEqual(launcher.describe_people(None), "")
+        self.assertEqual(launcher.describe_people(0), "")
+        self.assertEqual(launcher.describe_people(1), "1 person connected")
+        self.assertEqual(launcher.describe_people(4), "4 people connected")
+
+    def test_client_ids_are_unique_and_safe(self):
+        first, second = launcher.new_client_id(), launcher.new_client_id()
+        self.assertNotEqual(first, second)
+        self.assertRegex(first, r"^[A-Za-z0-9._-]+$")
+
+    def test_defaults(self):
+        self.assertEqual(launcher.DEFAULT_CONFIG["grace_minutes"], 30)
+        self.assertGreater(launcher.DEFAULT_CONFIG["heartbeat_seconds"], 0)
+
+
 class GrantAndUrlTests(unittest.TestCase):
     CODE = "A" * 43
 

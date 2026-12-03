@@ -75,12 +75,14 @@ for _ in range(10):
 print("  service.job:", wsl("cat /tmp/pixsim/proj/.pilot/service.job"), "next exists:",
       wsl("test -e /tmp/pixsim/proj/.pilot/service.next && echo yes || echo no"))
 
-print("D: stop, tunnel must die; cancel pending successor")
+print("D: stop, tunnel must die; the last one out stops the node")
 sup.stop()
 sup.join(15)
 assert not sup.is_alive()
 time.sleep(1)
 print("  tunnels after stop:", ssh_procs())
-L.Cluster(config).cancel_successor()
-print("  jobs now:", wsl("ls /tmp/pixsim/jobs | tr '\\n' ' '"))
+sup.cluster.close()
+print("  jobs now:", wsl("ls /tmp/pixsim/jobs | grep -v '\\.' | tr '\\n' ' '"))
+assert wsl("ls /tmp/pixsim/jobs | grep -v '\\.' | wc -l") == "0", "node was not stopped"
+assert wsl("ls /tmp/pixsim/proj/.pilot/clients | wc -l") == "0", "lease not removed"
 print("ALL OK")

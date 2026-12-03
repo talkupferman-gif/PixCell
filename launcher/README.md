@@ -12,8 +12,27 @@ Double-click it and it will:
 It stays connected until you close the app window. It restarts the tunnel after
 network drops or sleep, stops Windows from idling to sleep while open, and keeps
 a successor Slurm job queued behind the current node so the app carries on when
-the node's time limit ends. On exit the tunnel is closed and a still-pending
-successor is cancelled; the running node is left for the next click.
+the node's time limit ends.
+
+## One shared node, one version
+
+Every open launcher keeps a lease file in `.pilot/clients/` on the cluster,
+refreshed every `heartbeat_seconds` (120). A lease counts for `grace_minutes`
+(30) after its last refresh, so a crashed launcher stops counting after that.
+
+- Someone else has the app open: your click joins their node (same version).
+  The window shows how many people are connected and the release name.
+- Nobody else has it open: your click stops the running node and starts a new
+  one from `current`, so a new release is picked up by the next click.
+- Closing the app removes your lease. If you were the last one, the node is
+  asked to stop (a `stop-requested` file that the watchdog in `serve_pilot.sh`
+  obeys, plus `scancel` when you own the job) and a queued successor is cancelled.
+- A reconnect after a network drop or sleep never replaces a node.
+- The queued successor uses the same release as the running node and exits at
+  once if nobody has the app open when it starts.
+
+If an old node (without the watchdog) cannot be stopped by you, the launcher
+waits about 2.5 minutes, withdraws the stop request and joins it with a warning.
 
 ## Build
 
@@ -32,7 +51,7 @@ work without prompts (key or ssh-agent). Settings live in
 
 Settings: `ssh_host`, `project_dir`, `port` (default 18780), `open_path`,
 `job_time` (`auto` = longest the partition allows, capped at 3 days),
-`keep_awake`, `keep_successor`.
+`keep_awake`, `keep_successor`, `grace_minutes` (30), `heartbeat_seconds` (120).
 
 ## Options
 
@@ -48,7 +67,10 @@ python pixcell_launcher.py --status       print node status and exit (from sourc
 python -m unittest discover -s tests
 ```
 
-`tests\sim` holds a fake cluster for WSL (fake `squeue`/`sbatch`, a stand-in
-`ssh`) that exercises the real node, tunnel, successor and shutdown logic
-without the real cluster: run `tests\sim\setup.sh` in WSL, then
-`python tests\sim\scenario.py` or `python tests\sim\run_app_sim.py`.
+`tests\sim` holds a fake cluster for WSL (fake `squeue`/`sbatch`/`scontrol`/`scancel`,
+a stand-in `ssh`, the real `start_pilot.sh` and `serve_pilot.sh`) that exercises
+the real node, tunnel, lease, successor and shutdown logic without the real
+cluster: run `tests\sim\setup.sh` in WSL, then
+`python tests\sim\scenario_shared.py` (joins, replacements, races, expiry),
+`python tests\sim\scenario.py` or `python tests\sim\run_app_sim.py`. The
+watchdog test runs in WSL: `tr -d '\r' < tests/sim/test_watchdog.sh | bash`.

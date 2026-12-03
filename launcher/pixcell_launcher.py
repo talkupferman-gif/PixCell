@@ -49,6 +49,9 @@ DEFAULT_CONFIG = {
     "job_time": "auto",
     "keep_awake": True,
     "keep_successor": True,
+    # A launcher counts as "app open" while its lease is newer than this.
+    "grace_minutes": 30,
+    "heartbeat_seconds": 120,
 }
 
 SSH_COMMON = [
@@ -62,7 +65,7 @@ AUTO_TIME_CAP = "3-00:00:00"
 CPU_PARTITION = "elscn.q"
 POLL_QUEUE_SECONDS = 10
 MONITOR_SECONDS = 5
-STATUS_CHECK_SECONDS = 300
+STOP_WAIT_SECONDS = 150
 HEALTH_TIMEOUT_SECONDS = 300
 WAKE_GAP_SECONDS = 30
 
@@ -171,10 +174,13 @@ class JobInfo:
 
 
 class ClusterStatus:
-    def __init__(self, port, job, successor):
+    def __init__(self, port, job, successor, clients=None, release="", action=""):
         self.port = port
         self.job = job
         self.successor = successor
+        self.clients = clients      # launchers with a fresh lease (including this one)
+        self.release = release      # release folder name of the running job
+        self.action = action        # result of the "open" script: join, submit or stopping
 
 
 def _parse_job(job_id, info):
@@ -191,6 +197,7 @@ def _parse_job(job_id, info):
 def parse_status(output):
     """Parse the PIXCELL: lines printed by STATUS_SCRIPT."""
     port, job, successor = 18780, None, None
+    clients, release, action = None, "", ""
     for line in output.splitlines():
         if not line.startswith("PIXCELL:"):
             continue
@@ -198,6 +205,13 @@ def parse_status(output):
         if kind == "PORT":
             if rest.strip().isdigit():
                 port = int(rest.strip())
+        elif kind == "CLIENTS":
+            if rest.strip().isdigit():
+                clients = int(rest.strip())
+        elif kind == "RELEASE":
+            release = rest.strip()
+        elif kind == "ACTION":
+            action = rest.strip()
         elif kind in {"JOB", "NEXT"}:
             job_id, _, info = rest.partition("|")
             parsed = _parse_job(job_id.strip(), info)
@@ -205,7 +219,20 @@ def parse_status(output):
                 job = parsed
             else:
                 successor = parsed
-    return ClusterStatus(port, job, successor)
+    return ClusterStatus(port, job, successor, clients, release, action)
+
+
+def new_client_id():
+    """Lease name for this launcher: safe characters only, unique per run."""
+    user = re.sub(r"[^A-Za-z0-9._-]", "", os.environ.get("USERNAME", "user"))[:24] or "user"
+    pc = re.sub(r"[^A-Za-z0-9._-]", "", socket.gethostname())[:24] or "pc"
+    return f"{user}-{pc}-{os.urandom(4).hex()}"
+
+
+def describe_people(clients):
+    if not clients:
+        return ""
+    return "1 person connected" if clients == 1 else f"{clients} people connected"
 
 
 def parse_grant(output):
@@ -230,6 +257,7 @@ REMOTE_PRELUDE = r"""
 set -u
 umask 007
 STATE="$PROJECT/.pilot"
+CLIENTS="$STATE/clients"
 resolve_time() {
     if [ "$JOB_TIME" != "auto" ]; then printf '%s' "$JOB_TIME"; return; fi
     m=$(sinfo -h -p "$CPU_PARTITION" -o '%l' 2>/dev/null | head -n 1 | tr -d '[:space:]')
@@ -238,54 +266,162 @@ resolve_time() {
         *) printf '%s' "$m" ;;
     esac
 }
-"""
-
-STATUS_SCRIPT = r"""
-[ -d "$STATE" ] || { echo "PIXCELL:ERR|pilot state folder not found: $STATE" >&2; exit 3; }
-PORT=18780
-[ -s "$STATE/port" ] && PORT=$(tr -dc '0-9' < "$STATE/port")
 info() {
+    local out rc
     out=$(squeue -h -j "$1" -o '%T|%N|%L' 2>&1); rc=$?
     if [ $rc -ne 0 ]; then
         case "$out" in
             *nvalid*job*) return 0 ;;
-            *) printf 'ERR|squeue failed' ; return 0 ;;
+            *) printf 'ERR|squeue failed'; return 0 ;;
         esac
     fi
     printf '%s' "$out" | head -n 1
 }
-cur=""; [ -s "$STATE/service.job" ] && cur=$(tr -dc '0-9' < "$STATE/service.job")
-cur_info=""; [ -n "$cur" ] && cur_info=$(info "$cur")
-nxt=""; [ -s "$STATE/service.next" ] && nxt=$(tr -dc '0-9' < "$STATE/service.next")
-nxt_info=""; [ -n "$nxt" ] && nxt_info=$(info "$nxt")
-case "$cur_info" in ERR*) ;; *)
-    case "$nxt_info" in ERR*) ;; *)
-        if [ -z "$cur_info" ] && [ -n "$nxt_info" ]; then
-            ( flock -x 9; echo "$nxt" > "$STATE/service.job"; rm -f "$STATE/service.next" ) 9>"$STATE/service.lock"
-            cur=$nxt; cur_info=$nxt_info; nxt=""; nxt_info=""
-        fi
-        if [ -n "$nxt" ] && [ -z "$nxt_info" ]; then
-            rm -f "$STATE/service.next"; nxt=""
-        fi
-    ;; esac
-;; esac
-echo "PIXCELL:PORT|$PORT"
-echo "PIXCELL:JOB|$cur|$cur_info"
-echo "PIXCELL:NEXT|$nxt|$nxt_info"
+# Launchers with a lease touched in the last GRACE_MINUTES count as "app open".
+fresh_all() {
+    [ -d "$CLIENTS" ] || { echo 0; return; }
+    find "$CLIENTS" -maxdepth 1 -type f -mmin "-$GRACE_MINUTES" 2>/dev/null | wc -l | tr -d ' '
+}
+fresh_others() {
+    [ -d "$CLIENTS" ] || { echo 0; return; }
+    find "$CLIENTS" -maxdepth 1 -type f -mmin "-$GRACE_MINUTES" ! -name "$CLIENT_ID" 2>/dev/null | wc -l | tr -d ' '
+}
+promote_next() { echo "$nxt" > "$STATE/service.job"; rm -f "$STATE/service.next"; }
+# Sets PORT cur cur_info nxt nxt_info. Pass "locked" when the caller already
+# holds service.lock (a second flock on the same file would deadlock).
+load_state() {
+    PORT=18780; [ -s "$STATE/port" ] && PORT=$(tr -dc '0-9' < "$STATE/port")
+    cur=""; [ -s "$STATE/service.job" ] && cur=$(tr -dc '0-9' < "$STATE/service.job")
+    cur_info=""; [ -n "$cur" ] && cur_info=$(info "$cur")
+    nxt=""; [ -s "$STATE/service.next" ] && nxt=$(tr -dc '0-9' < "$STATE/service.next")
+    nxt_info=""; [ -n "$nxt" ] && nxt_info=$(info "$nxt")
+    case "$cur_info" in ERR*) return 0 ;; esac
+    case "$nxt_info" in ERR*) return 0 ;; esac
+    if [ -z "$cur_info" ] && [ -n "$nxt_info" ]; then
+        if [ "${1:-}" = locked ]; then promote_next
+        else ( flock -x 9; promote_next ) 9>"$STATE/service.lock"; fi
+        cur=$nxt; cur_info=$nxt_info; nxt=""; nxt_info=""
+    fi
+    if [ -n "$nxt" ] && [ -z "$nxt_info" ]; then rm -f "$STATE/service.next"; nxt=""; fi
+    if [ -s "$STATE/stop-requested" ]; then
+        sid=$(tr -dc '0-9' < "$STATE/stop-requested")
+        if [ -z "$cur_info" ] || [ "$sid" != "$cur" ]; then rm -f "$STATE/stop-requested"; fi
+    fi
+}
+emit_state() {
+    echo "PIXCELL:PORT|$PORT"
+    echo "PIXCELL:JOB|$cur|$cur_info"
+    echo "PIXCELL:NEXT|$nxt|$nxt_info"
+    echo "PIXCELL:CLIENTS|$(fresh_all)"
+    rel=""
+    if [ -n "$cur_info" ]; then
+        cmd=$(scontrol show job -o "$cur" 2>/dev/null | tr ' ' '\n' | sed -n 's/^Command=//p' | head -n 1)
+        [ -n "$cmd" ] && rel=$(basename "${cmd%/platform/scripts/serve_pilot.sh}")
+    fi
+    echo "PIXCELL:RELEASE|$rel"
+}
 """
 
-SUBMIT_SCRIPT = r"""
-T=$(resolve_time)
-echo "PIXCELL:MSG|submitting node with time limit $T"
-bash "$PROJECT/current/platform/scripts/start_pilot.sh" "$T" 2>&1 | sed 's/^/PIXCELL:MSG|/'
-exit "${PIPESTATUS[0]}"
+STATUS_SCRIPT = r"""
+[ -d "$STATE" ] || { echo "PIXCELL:ERR|pilot state folder not found: $STATE" >&2; exit 3; }
+load_state
+emit_state
 """
 
+# Keeps this launcher's lease fresh and reports the cluster state.
+HEARTBEAT_SCRIPT = r"""
+[ -d "$STATE" ] || { echo "PIXCELL:ERR|pilot state folder not found: $STATE" >&2; exit 3; }
+mkdir -p "$CLIENTS"; touch "$CLIENTS/$CLIENT_ID"
+load_state
+emit_state
+"""
+
+# Registers this launcher and decides, under service.lock, whether to join the
+# running node, replace an idle one (cold start only) or submit a new one.
+OPEN_SCRIPT = r"""
+[ -d "$STATE" ] || { echo "PIXCELL:ERR|pilot state folder not found: $STATE" >&2; exit 3; }
+exec 9>"$STATE/service.lock"
+flock -w 30 -x 9 || { echo "PIXCELL:ERR|service.lock is busy" >&2; exit 5; }
+mkdir -p "$CLIENTS"
+find "$CLIENTS" -maxdepth 1 -type f -mmin +1440 -delete 2>/dev/null
+touch "$CLIENTS/$CLIENT_ID"
+load_state locked
+others=$(fresh_others)
+action=join
+if [ -z "$cur_info" ]; then
+    action=submit
+else
+    case "$cur_info" in
+        ERR*) action=join ;;
+        *)
+            job_state=${cur_info%%|*}
+            stopflag=""; [ -s "$STATE/stop-requested" ] && stopflag=$(tr -dc '0-9' < "$STATE/stop-requested")
+            if [ "$job_state" = COMPLETING ] || [ "$stopflag" = "$cur" ]; then
+                action=stopping
+            elif [ "$COLD" = 1 ] && [ "$others" -eq 0 ]; then
+                echo "$cur" > "$STATE/stop-requested"
+                if [ -n "$nxt" ]; then scancel "$nxt" 2>/dev/null && rm -f "$STATE/service.next"; fi
+                scancel "$cur" 2>/dev/null
+                echo "PIXCELL:MSG|nobody has the app open; stopping node $cur"
+                action=stopping
+            fi
+            ;;
+    esac
+fi
+echo "PIXCELL:ACTION|$action"
+flock -u 9; exec 9>&-
+if [ "$action" = submit ]; then
+    T=$(resolve_time)
+    echo "PIXCELL:MSG|submitting node with time limit $T"
+    bash "$PROJECT/current/platform/scripts/start_pilot.sh" "$T" 2>&1 | sed 's/^/PIXCELL:MSG|/'
+    rc=${PIPESTATUS[0]}
+    [ "$rc" -eq 0 ] || exit "$rc"
+fi
+load_state
+emit_state
+"""
+
+# Removes this launcher's lease; when nobody else has the app open, asks the
+# node to stop (stop-requested is read by the watchdog in serve_pilot.sh).
+CLOSE_SCRIPT = r"""
+[ -d "$STATE" ] || exit 0
+exec 9>"$STATE/service.lock"
+flock -w 30 -x 9 || { echo "PIXCELL:ERR|service.lock is busy" >&2; exit 5; }
+rm -f "$CLIENTS/$CLIENT_ID"
+load_state locked
+others=$(fresh_others)
+if [ "$others" -eq 0 ]; then
+    case "$cur_info" in
+        ""|ERR*) ;;
+        *)
+            echo "$cur" > "$STATE/stop-requested"
+            scancel "$cur" 2>/dev/null
+            echo "PIXCELL:MSG|nobody left; stopping node $cur"
+            ;;
+    esac
+    if [ -n "$nxt" ]; then scancel "$nxt" 2>/dev/null && rm -f "$STATE/service.next"; fi
+fi
+echo "PIXCELL:CLOSED|$others"
+"""
+
+CANCEL_STOP_SCRIPT = r"""
+[ -d "$STATE" ] || exit 0
+exec 9>"$STATE/service.lock"
+flock -w 30 -x 9 || exit 5
+if [ -s "$STATE/stop-requested" ] && [ "$(tr -dc '0-9' < "$STATE/stop-requested")" = "$JOB_ID" ]; then
+    rm -f "$STATE/stop-requested"
+    echo "PIXCELL:MSG|withdrew stop request for job $JOB_ID"
+fi
+"""
+
+# Queues a replacement node behind the running one for its time limit. It runs
+# the SAME release as the running job so a handover never changes the version
+# under people who are working. The "successor" argument makes serve_pilot.sh
+# exit at once if nobody has the app open when it starts.
 SUCCESSOR_SCRIPT = r"""
-REL=$(readlink -f "$PROJECT/current")
 T=$(resolve_time)
 (
-    flock -x 9
+    flock -w 30 -x 9 || exit 5
     cur=""; [ -s "$STATE/service.job" ] && cur=$(tr -dc '0-9' < "$STATE/service.job")
     [ -n "$cur" ] || exit 0
     if [ -s "$STATE/service.next" ]; then
@@ -294,27 +430,16 @@ T=$(resolve_time)
             echo "PIXCELL:MSG|successor $n already queued"; exit 0
         fi
     fi
+    cmd=$(scontrol show job -o "$cur" 2>/dev/null | tr ' ' '\n' | sed -n 's/^Command=//p' | head -n 1)
+    REL=${cmd%/platform/scripts/serve_pilot.sh}
+    if [ -z "$cmd" ] || [ ! -d "$REL/platform" ]; then REL=$(readlink -f "$PROJECT/current"); fi
     job=$(sbatch --parsable --partition="$CPU_PARTITION" --nodes=1 --ntasks=1 --cpus-per-task=2 \
         --mem=4G --time="$T" --job-name=astroseg-pilot --dependency="afterany:$cur" \
         --chdir="$REL/platform" --output="$STATE/service-%j.log" \
-        "$REL/platform/scripts/serve_pilot.sh" "$REL" "$STATE") || exit 4
+        "$REL/platform/scripts/serve_pilot.sh" "$REL" "$STATE" successor) || exit 4
     job=${job%%;*}
     echo "$job" > "$STATE/service.next"
-    echo "PIXCELL:MSG|queued successor $job after $cur"
-) 9>"$STATE/service.lock"
-"""
-
-CANCEL_SUCCESSOR_SCRIPT = r"""
-(
-    flock -x 9
-    [ -s "$STATE/service.next" ] || exit 0
-    n=$(tr -dc '0-9' < "$STATE/service.next")
-    [ -n "$n" ] || exit 0
-    state=$(squeue -h -j "$n" -o '%T' 2>/dev/null | head -n 1)
-    if [ "$state" = "PENDING" ]; then
-        scancel "$n" && rm -f "$STATE/service.next"
-        echo "PIXCELL:MSG|cancelled pending successor $n"
-    fi
+    echo "PIXCELL:MSG|queued successor $job after $cur (release $(basename "$REL"))"
 ) 9>"$STATE/service.lock"
 """
 
@@ -457,19 +582,24 @@ def health_ok(port, timeout=5):
 class Cluster:
     """Short ssh calls to the login server."""
 
-    def __init__(self, config):
+    def __init__(self, config, client_id=None):
         self.config = config
+        self.client_id = client_id or new_client_id()
 
     def ssh_base(self):
         return [self.config["ssh_command"], *SSH_COMMON]
 
-    def run(self, body, timeout=90, job_time=None):
+    def run(self, body, timeout=90, job_time=None, extra=None):
         env = {
             "PROJECT": self.config["project_dir"],
             "JOB_TIME": job_time or self.config["job_time"],
             "CPU_PARTITION": CPU_PARTITION,
             "AUTO_TIME_CAP": AUTO_TIME_CAP,
+            "CLIENT_ID": self.client_id,
+            "GRACE_MINUTES": int(self.config["grace_minutes"]),
+            "COLD": 0,
         }
+        env.update(extra or {})
         exports = "".join(f"export {k}={shlex.quote(str(v))}\n" for k, v in env.items())
         # Wrap the body in a function and run it with stdin closed, so no remote
         # command can swallow the rest of the script that bash reads from stdin.
@@ -493,16 +623,33 @@ class Cluster:
         return stdout
 
     def status(self):
+        """Read-only state of the node (never changes leases)."""
         return parse_status(self.run(STATUS_SCRIPT, timeout=45))
 
-    def submit(self):
-        return self.run(SUBMIT_SCRIPT, timeout=120)
+    def heartbeat(self):
+        """Refresh this launcher's lease and read the node state."""
+        return parse_status(self.run(HEARTBEAT_SCRIPT, timeout=45))
+
+    def open(self, cold):
+        """Register this launcher and decide join, submit or stopping.
+
+        cold=True is a fresh click: if nobody else has the app open, an
+        existing node is stopped so the new one runs the newest release.
+        cold=False (a reconnect) never stops a node.
+        """
+        output = self.run(OPEN_SCRIPT, timeout=150, extra={"COLD": 1 if cold else 0})
+        return parse_status(output)
+
+    def close(self):
+        """Remove this launcher's lease; the last one out stops the node."""
+        return self.run(CLOSE_SCRIPT, timeout=60)
+
+    def cancel_stop(self, job_id):
+        """Withdraw a stop request that the node ignored (a node without the watchdog)."""
+        return self.run(CANCEL_STOP_SCRIPT, timeout=45, extra={"JOB_ID": job_id})
 
     def ensure_successor(self):
         return self.run(SUCCESSOR_SCRIPT, timeout=60)
-
-    def cancel_successor(self):
-        return self.run(CANCEL_SUCCESSOR_SCRIPT, timeout=30)
 
     def grant(self):
         code = parse_grant(self.run(GRANT_SCRIPT, timeout=60))
@@ -519,7 +666,8 @@ class Supervisor(threading.Thread):
     def __init__(self, config, events, jobs, open_path):
         super().__init__(name="supervisor", daemon=True)
         self.config = config
-        self.cluster = Cluster(config)
+        self.client_id = new_client_id()
+        self.cluster = Cluster(config, self.client_id)
         self.events = events
         self.jobs = jobs
         self.open_path = open_path
@@ -528,6 +676,8 @@ class Supervisor(threading.Thread):
         self.local_port = None
         self.window_requested = False
         self.submit_times = []
+        self.cold = True               # the first open after a click may replace an idle node
+        self.old_node_warning = False  # joined a node that could not be replaced
 
     # -- helpers ----------------------------------------------------------
     def say(self, text, detail="", connected=False):
@@ -550,25 +700,67 @@ class Supervisor(threading.Thread):
                 "The cluster node keeps ending right after it is requested. "
                 "Check the newest .pilot/service-JOBID.log on the cluster.")
 
+    def describe(self, job, status):
+        parts = [f"Node {job.node} (job {job.job_id})"]
+        if status.release:
+            parts.append(f"release {status.release}")
+        people = describe_people(status.clients)
+        if people:
+            parts.append(people)
+        if job.seconds_left is not None:
+            parts.append(f"{format_duration(job.seconds_left)} left on this node")
+        if self.old_node_warning:
+            parts.append("older version that could not be stopped remotely")
+        return ", ".join(parts)
+
     def ensure_node(self, initial):
+        """Return (job, status) of a running node.
+
+        Registers this launcher on the cluster first. If someone else has the
+        app open it joins their node; if nobody does (cold start) an existing
+        node is stopped so the new one runs the newest release.
+        """
         failures = 0
+        registered = False
+        stop_job, stop_deadline = None, 0
         while True:
             try:
-                status = self.cluster.status()
+                if not registered:
+                    status = self.cluster.open(cold=self.cold)
+                    registered = True
+                    self.cold = False  # only the first call after a click may replace a node
+                    log.info("open: action=%s clients=%s release=%s",
+                             status.action, status.clients, status.release)
+                    if status.action == "submit":
+                        self.say("Requesting a new node", "Nobody has the app open")
+                        self.note_submit()
+                    elif status.action == "stopping" and status.job:
+                        stop_job, stop_deadline = status.job.job_id, time.time() + STOP_WAIT_SECONDS
+                else:
+                    status = self.cluster.heartbeat()
                 job = status.job
-                if job is None:
-                    self.say("Requesting a new node", "No running node was found")
-                    self.note_submit()
-                    self.cluster.submit()
-                    self.wait(3)
-                    continue
                 failures = 0
+                if job is None:
+                    # Nothing left (stopped, ended or never started): open again so
+                    # a node is submitted from the current release.
+                    stop_job, registered = None, False
+                    self.wait(2)
+                    continue
+                if stop_job and job.job_id == stop_job:
+                    if time.time() < stop_deadline:
+                        self.say("Replacing the old node", "Stopping it so the newest version starts")
+                        self.wait(5)
+                        continue
+                    log.warning("Node %s did not stop; joining it", stop_job)
+                    self.cluster.cancel_stop(stop_job)
+                    self.old_node_warning = True
+                    stop_job = None
                 if job.state == "ERR":
                     self.say("Checking the cluster", "Slurm is not answering, retrying")
                     self.wait(POLL_QUEUE_SECONDS)
                     continue
                 if job.state == "RUNNING" and job.node:
-                    return job, status.port
+                    return job, status
                 label = "Waiting for a node" if job.state == "PENDING" else "Node is starting"
                 self.say(label, f"Slurm job {job.job_id}: {job.state.lower()}")
                 self.wait(POLL_QUEUE_SECONDS)
@@ -641,16 +833,16 @@ class Supervisor(threading.Thread):
         connected_once = False
         while True:
             self.say("Looking for your node", "Checking the cluster")
-            job, remote_port = self.ensure_node(initial=not connected_once)
+            job, status = self.ensure_node(initial=not connected_once)
             self.say("Connecting", f"Opening a tunnel to {job.node}")
-            self.start_tunnel(job.node, remote_port)
+            self.start_tunnel(job.node, status.port)
             if not self.wait_healthy(HEALTH_TIMEOUT_SECONDS):
                 log.warning("Server on %s did not become healthy", job.node)
                 self.kill_tunnel()
                 self.wait(5)
                 continue
             connected_once = True
-            self.say("Connected", f"Node {job.node} (job {job.job_id})", connected=True)
+            self.say("Connected", self.describe(job, status), connected=True)
             if not self.window_requested:
                 self.request_window()
             reason = self.monitor(job)
@@ -674,7 +866,7 @@ class Supervisor(threading.Thread):
         """Return the reason the connection needs rebuilding."""
         last_tick = time.time()
         bad = 0
-        next_status = 0
+        next_beat = 0
         while True:
             self.wait(MONITOR_SECONDS)
             now = time.time()
@@ -687,22 +879,20 @@ class Supervisor(threading.Thread):
             bad = 0 if health_ok(self.local_port) else bad + 1
             if bad >= 3:
                 return "The server stopped responding"
-            if now >= next_status:
-                next_status = now + STATUS_CHECK_SECONDS
+            if now >= next_beat:
+                next_beat = now + int(self.config["heartbeat_seconds"])
                 try:
-                    status = self.cluster.status()
+                    # Refreshing the lease is what tells other launchers the app is open.
+                    status = self.cluster.heartbeat()
                     current = status.job
                     if current is None or current.node != job.node or current.job_id != job.job_id:
                         return "The node changed"
                     if self.config["keep_successor"] and status.successor is None:
                         self.cluster.ensure_successor()
-                    self.say("Connected",
-                             f"Node {job.node} (job {job.job_id}), "
-                             f"{format_duration(current.seconds_left)} left on this node",
-                             connected=True)
+                    self.say("Connected", self.describe(current, status), connected=True)
                 except RemoteError as exc:
-                    log.info("Status check failed, will retry: %s", exc)
-                    next_status = now + 60
+                    log.info("Heartbeat failed, will retry: %s", exc)
+                    next_beat = now + 30
 
 
 # --------------------------------------------------------------------------
@@ -816,11 +1006,13 @@ def run_app(config, open_path):
         except Exception:
             pass
         set_keep_awake(False)
-        if config["keep_successor"]:
-            try:
-                Cluster(config).cancel_successor()
-            except (RemoteError, Fatal):
-                log.warning("Could not cancel the pending successor job", exc_info=True)
+        # Remove this launcher's lease. If nobody else has the app open, this
+        # also asks the node to stop, so the next click starts the newest version.
+        try:
+            output = supervisor.cluster.close()
+            log.info("Closed lease: %s", [l for l in output.splitlines() if l.startswith("PIXCELL:")])
+        except (RemoteError, Fatal):
+            log.warning("Could not release the lease on the cluster", exc_info=True)
         browser = state["browser"]
         if browser is not None and browser.poll() is None:
             browser.kill()

@@ -9,7 +9,7 @@ source before a release, see
 The active release is linked at
 `/ems/elsc-labs/habib-n/tal.kupferman/Project_Annotation_Platform/current`.
 The pilot database, annotation files, models and private configuration live under
-`.pilot` in the same project. A single CPU Slurm allocation serves the browser
+`runtime` in the same project. A single CPU Slurm allocation serves the browser
 app, API and collaboration socket on the same origin.
 
 The slide listed under **Lab SVS pilot** is a single plane. Synthetic software
@@ -24,7 +24,7 @@ Sign in to the cluster using an interactive SSH terminal, then run:
 
 ```bash
 cd /ems/elsc-labs/habib-n/tal.kupferman/Project_Annotation_Platform
-export ANNOTATOR_CONFIG="$PWD/.pilot/config.yaml"
+export ANNOTATOR_CONFIG="$PWD/runtime/config.yaml"
 current/venv/bin/python current/platform/scripts/add_pilot_member.py lab-user --project "Lab SVS pilot"
 ```
 
@@ -38,7 +38,7 @@ ssh -N -L 127.0.0.1:18780:COMPUTE_NODE:18780 YOUR_CLUSTER_LOGIN
 ```
 
 The cluster owner can find `COMPUTE_NODE` with
-`squeue -j "$(cat .pilot/service.job)" -o "%i %T %N"` from the project directory.
+`squeue -j "$(cat runtime/service.job)" -o "%i %T %N"` from the project directory.
 
 ## Roles and administrators
 
@@ -49,7 +49,7 @@ and detector jobs. Pass `--role admin` to `add_pilot_member.py` to grant this.
 
 Site administrators manage every project, and they alone can browse cluster
 folders, create projects and create accounts. The bootstrap `admin` account is
-always one. Add the others to `.pilot/config.yaml`, using their app usernames:
+always one. Add the others to `runtime/config.yaml`, using their app usernames:
 
 ```yaml
 auth:
@@ -65,34 +65,34 @@ only, set `ANNOTATOR_ALLOW_INSECURE_DEFAULTS=1`.
 
 ## Releasing a new version
 
-Each version lives in its own `.releases/NAME` folder and `current` links to the
+Each version lives in its own `versions/NAME` folder and `current` links to the
 live one, so a new version never overwrites the previous one.
 
-1. Unpack the new version into `.releases/NAME` with LF line endings (on Windows,
+1. Unpack the new version into `versions/NAME` with LF line endings (on Windows,
    `git -c core.autocrlf=false archive`), and make `platform/scripts/*.sh`
    executable. Copy the previous release's `venv/bin/python` wrapper and change
-   its `PYTHONPATH` to `.releases/NAME`; it runs the shared interpreter in
-   `.releases/2026-11-12-r1/venv`.
+   its `PYTHONPATH` to `versions/NAME`; it runs the shared interpreter in
+   `versions/2026-11-12-r1/venv`.
 2. Back up the database, which is safe even while the service runs:
-   `current/venv/bin/python -c "import sqlite3; sqlite3.connect('.pilot/annotator.db').backup(sqlite3.connect('.pilot/backups/annotator-DATE.db'))"`
-3. Try it on a copy first. Create `.pilot-staging` with copies of `config.yaml`,
+   `current/venv/bin/python -c "import sqlite3; sqlite3.connect('runtime/annotator.db').backup(sqlite3.connect('runtime/backups/annotator-DATE.db'))"`
+3. Try it on a copy first. Create `runtime-staging` with copies of `config.yaml`,
    `bind-host` if present, and the database backup. In that `config.yaml`:
    - point `database.url` at the copied database and `storage.root` at an empty
      or copied folder, so staging edits never reach live data;
-   - point `app.frontend_dist` at `.releases/NAME`;
+   - point `app.frontend_dist` at `versions/NAME`;
    - add `auth.site_admins`.
 
    `scheduler.python_env` and `astroseg.package_path` choose the code that
    training and prediction jobs run, which can be a different release; change
    them only when the new version changes the models.
-   Write a free port such as `18781` into `.pilot-staging/port`, then submit it:
-   `PILOT_STATE=.pilot-staging .releases/NAME/platform/scripts/start_pilot.sh`.
-   Tunnel to that port, test, then `scancel "$(cat .pilot-staging/service.job)"`
+   Write a free port such as `18781` into `runtime-staging/port`, then submit it:
+   `PILOT_STATE=runtime-staging versions/NAME/platform/scripts/start_pilot.sh`.
+   Tunnel to that port, test, then `scancel "$(cat runtime-staging/service.job)"`
    and close the tunnel.
-4. Go live: back up `.pilot/config.yaml`, make the same changes in it, run
-   `scancel "$(cat .pilot/service.job)"` and `ln -sfn "$PWD/.releases/NAME" current`,
+4. Go live: back up `runtime/config.yaml`, make the same changes in it, run
+   `scancel "$(cat runtime/service.job)"` and `ln -sfn "$PWD/versions/NAME" current`,
    then start the pilot as usual.
-5. To roll back, stop the job, restore the `.pilot/config.yaml` backup, link
+5. To roll back, stop the job, restore the `runtime/config.yaml` backup, link
    `current` to the previous release, and start again. The database schema is
    unchanged, so the previous release reads it as is.
 
@@ -100,7 +100,7 @@ live one, so a new version never overwrites the previous one.
 
 Everyone who has the app open at the same time shares one node, so they all run
 the same release. Each running `PixCell.exe` keeps a small lease file in
-`.pilot/clients/` (touched every two minutes); a lease counts as "open" for 30
+`runtime/clients/` (touched every two minutes); a lease counts as "open" for 30
 minutes after its last touch.
 
 - A click while someone else has the app open joins the running node, whatever
@@ -108,7 +108,7 @@ minutes after its last touch.
 - A click when nobody else has the app open stops the running node and starts a
   new one from `current`, so a newly linked release is picked up by the next
   click. The same happens when the last person closes the app.
-- A node is stopped by writing its job id into `.pilot/stop-requested`. The
+- A node is stopped by writing its job id into `runtime/stop-requested`. The
   watchdog in `serve_pilot.sh` (checked every 10 seconds) sees it and stops the
   server, so the job ends even when the person who clicked is not the job owner.
   A node started from a release that predates the watchdog ignores the flag; the
@@ -134,5 +134,5 @@ tunnel leaves the annotation data on the cluster.
 Check the Jobs page for export and model job results. Export uses `elscn.q`,
 and training and prediction use an A100 on `gpu.q`. Slurm accounting and worker
 logs provide job status and errors. The pilot service log is
-`.pilot/service-JOB_ID.log`. This deployment uses an SSH tunnel during testing.
+`runtime/service-JOB_ID.log`. This deployment uses an SSH tunnel during testing.
 A shared browser URL needs the lab's HTTPS proxy and an approved service host.

@@ -3,7 +3,7 @@ set -euo pipefail
 umask 007
 release=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)
 project=$(cd "$release/../.." && pwd -P)
-state=$(cd "${PILOT_STATE:-$project/.pilot}" && pwd -P)
+state=$(cd "${PILOT_STATE:-$project/runtime}" && pwd -P)
 test -f "$state/config.yaml"
 exec 9>"$state/service.lock"
 flock -x 9

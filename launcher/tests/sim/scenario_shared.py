@@ -12,7 +12,7 @@ import pixcell_launcher as L
 config = dict(L.DEFAULT_CONFIG)
 config.update(ssh_host="sim", ssh_command=str(HERE / "fake_ssh.cmd"),
               project_dir="/tmp/pixsim/proj", port=18781)
-STATE = "/tmp/pixsim/proj/.pilot"
+STATE = "/tmp/pixsim/proj/runtime"
 failures = []
 
 
@@ -34,7 +34,7 @@ def jobs():
 def reset():
     wsl("rm -rf /tmp/pixsim/jobs/* /tmp/pixsim/not_owner " + STATE + "/clients " + STATE + "/service.* "
         + STATE + "/stop-requested; echo 100 > /tmp/pixsim/counter; "
-        "ln -sfn /tmp/pixsim/proj/.releases/r1 /tmp/pixsim/proj/current")
+        "ln -sfn /tmp/pixsim/proj/versions/r1 /tmp/pixsim/proj/current")
 
 
 def client(name):
@@ -51,7 +51,7 @@ check("running release", st.release, "r1")
 check("one person", st.clients, 1)
 
 print("2. second person joins the same node, even with a newer release available")
-wsl("ln -sfn /tmp/pixsim/proj/.releases/r2 /tmp/pixsim/proj/current")
+wsl("ln -sfn /tmp/pixsim/proj/versions/r2 /tmp/pixsim/proj/current")
 b = client("bob")
 st = b.open(cold=True)
 check("action is join", st.action, "join")
@@ -84,7 +84,7 @@ d = client("dave")
 st = d.open(cold=True)
 check("action is stopping", st.action, "stopping")
 check("idle node cancelled", jobs(), [])
-wsl("ln -sfn /tmp/pixsim/proj/.releases/r1 /tmp/pixsim/proj/current")
+wsl("ln -sfn /tmp/pixsim/proj/versions/r1 /tmp/pixsim/proj/current")
 st = d.open(cold=False)
 check("then submit", st.action, "submit")
 check("new node on r1", st.release, "r1")
@@ -141,11 +141,11 @@ check("stale flag removed", wsl(f"test -e {STATE}/stop-requested && echo yes || 
 check("heartbeat reports clients", st.clients, 1)
 
 print("11. successor uses the release the node is running, even after a new release is published")
-wsl("ln -sfn /tmp/pixsim/proj/.releases/r2 /tmp/pixsim/proj/current")
+wsl("ln -sfn /tmp/pixsim/proj/versions/r2 /tmp/pixsim/proj/current")
 out = b.ensure_successor()
 print("  ", out.strip().replace("\n", " | "))
 args = wsl("cat /tmp/pixsim/jobs/102.args")
-check("successor pinned to r1", ".releases/r1/platform/scripts/serve_pilot.sh" in args, True)
+check("successor pinned to r1", "versions/r1/platform/scripts/serve_pilot.sh" in args, True)
 check("successor arg", args.rstrip().endswith("successor"), True)
 
 print("12. the last person out also cancels the queued successor")

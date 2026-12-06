@@ -4,7 +4,7 @@
 set -u
 SIM=/tmp/pixsim
 export PATH="$SIM/bin:$PATH"
-REL="$SIM/proj/.releases/r1"
+REL="$SIM/proj/versions/r1"
 T=$SIM/wd; rm -rf "$T"; mkdir -p "$T/clients"
 touch "$T/config.yaml"
 fail=0

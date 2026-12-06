@@ -41,12 +41,12 @@ git config --global --add safe.directory "$(realpath main)"
 
 ## What git does not sync
 
-The live configuration, database and annotation storage are under `.pilot/`.
+The live configuration, database and annotation storage are under `runtime/`.
 Earlier release folders and runtime dependencies are indexed by
-`other_versions/` and live under `.releases/`. In particular, the shared
-checkout uses the Python environment in `.releases/2026-11-12-r1`; the frontend
+`other_versions/` and live under `versions/`. In particular, the shared
+checkout uses the Python environment in `versions/2026-11-12-r1`; the frontend
 build uses the Node installation in
-`.releases/stage1-detectors-20261129-r1/validation`. Keep both available.
+`versions/stage1-detectors-20261129-r1/validation`. Keep both available.
 
 After source is updated, publish a release and point `current` at it. See
 [run-pilot-and-publish-releases.md](run-pilot-and-publish-releases.md).

@@ -16,7 +16,7 @@ the node's time limit ends.
 
 ## One shared node, one version
 
-Every open launcher keeps a lease file in `.pilot/clients/` on the cluster,
+Every open launcher keeps a lease file in `runtime/clients/` on the cluster,
 refreshed every `heartbeat_seconds` (120). A lease counts for `grace_minutes`
 (30) after its last refresh, so a crashed launcher stops counting after that.
 

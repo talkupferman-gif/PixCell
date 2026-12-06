@@ -7,8 +7,8 @@ Press Enter in this window to close the tunnel. With -NoWait the tunnel stays up
 param([switch]$NoWait)
 
 $B = "/ems/elsc-labs/habib-n/tal.kupferman/Project_Annotation_Platform"
-$R = "$B/.releases/2026-12-04-stage1-bulk-r2"
-$S = "$B/.pilot-staging-stage1"
+$R = "$B/current"
+$S = "$B/runtime-staging-stage1"
 $port = 18781
 
 # Windows PowerShell 5.1 turns ssh's stderr banner into a terminating error under "Stop",

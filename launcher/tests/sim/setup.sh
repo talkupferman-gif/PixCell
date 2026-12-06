@@ -53,7 +53,7 @@ EOF
 chmod +x "$SIM"/bin/*
 
 make_release() {
-  local REL="$SIM/proj/.releases/$1"
+  local REL="$SIM/proj/versions/$1"
   mkdir -p "$REL/platform/scripts" "$REL/venv/bin"
   tr -d '\r' < "$REPO/platform/scripts/start_pilot.sh" > "$REL/platform/scripts/start_pilot.sh"
   tr -d '\r' < "$REPO/platform/scripts/serve_pilot.sh" > "$REL/platform/scripts/serve_pilot.sh"
@@ -71,10 +71,10 @@ EOF
 }
 make_release r1
 make_release r2
-ln -s "$SIM/proj/.releases/r1" "$SIM/proj/current"
-mkdir -p "$SIM/proj/.pilot"
-touch "$SIM/proj/.pilot/config.yaml"
-echo 18790 > "$SIM/proj/.pilot/port"
+ln -s "$SIM/proj/versions/r1" "$SIM/proj/current"
+mkdir -p "$SIM/proj/runtime"
+touch "$SIM/proj/runtime/config.yaml"
+echo 18790 > "$SIM/proj/runtime/port"
 
 # the fake "node" server
 (cd "$SIM/www" && nohup python3 -m http.server 18790 --bind 127.0.0.1 >/dev/null 2>&1 &)

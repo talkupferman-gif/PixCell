@@ -1,2 +1,0 @@
-SOURCE=/ems/elsc-labs/habib-n/tal.kupferman/Project_Annotation_Platform/.releases/2026-12-04-stage1-bulk-r2
-SNAPSHOT_AT=2026-12-03T13:01:31Z

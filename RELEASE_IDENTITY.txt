@@ -1,4 +1,0 @@
-﻿SOURCE_OF_TRUTH=git
-REPO=https://github.com/talkupferman-gif/PixCell.git
-BRANCH=main
-NOTE=Deploy by copying this tree into Project_Annotation_Platform/.releases/NAME and linking current. Live data stays in .pilot on the cluster.

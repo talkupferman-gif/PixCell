@@ -1,52 +1,30 @@
 # Edit and sync source on the cluster
 
-How lab members keep their workstation clone and the shared cluster checkout
-aligned. Source lives in git; live annotation data does not.
+**GitHub (`PixCell` on `main`) is the source of truth.** Live annotation data
+is not in git.
 
 The cluster project directory is
-`/ems/elsc-labs/habib-n/tal.kupferman/Project_Annotation_Platform`. Inside it,
-`main/` is the shared checkout and `platform.git/` is the Git remote. The
-`current/` link selects the production release. Check its target before
-deploying.
-
-## Clone once
-
-From your workstation, substitute your ELSC username:
-
-```bash
-git clone YOUR_ELSC_USERNAME@loginserver.elsc.huji.ac.il:/ems/elsc-labs/habib-n/tal.kupferman/Project_Annotation_Platform/platform.git
-```
+`/ems/elsc-labs/habib-n/tal.kupferman/Project_Annotation_Platform`. The
+`current/` link selects the production code under `versions/`. Check its target
+before deploying.
 
 ## Day-to-day
 
-1. On your workstation: `git pull --ff-only`, edit, commit, push to `main`.
-2. On the cluster project directory: `git -C main pull --ff-only` to update the
-   shared checkout. If it reports local changes or divergent commits, reconcile
-   them before deploying a release.
+1. On your workstation: clone or pull this GitHub repo, edit, commit, push to
+   `main`.
+2. Deploy a copy into `versions/NAME` on the cluster (see
+   [run-pilot-and-publish-releases.md](run-pilot-and-publish-releases.md)), then
+   point `current` at that folder when you want everyone on the new code.
 
-This GitHub repo (`PixCell`) is also a source of truth for the same tree. Prefer
-one workflow for the lab (cluster `platform.git` or GitHub) and do not mix
-divergent histories without rebasing.
-
-## Dubious ownership
-
-If Git reports “dubious ownership” for the lab repository, verify its path and
-group first. Then run these under your own account on the cluster, from the
-cluster project directory. They trust only the two shared repositories:
-
-```bash
-git config --global --add safe.directory "$(realpath platform.git)"
-git config --global --add safe.directory "$(realpath main)"
-```
+An optional shared checkout may still exist as `main` → some folder under
+`versions/`. Prefer deploying from GitHub rather than treating cluster `main` as
+a second remote.
 
 ## What git does not sync
 
-The live configuration, database and annotation storage are under `runtime/`.
-Earlier release folders and runtime dependencies are indexed by
-`other_versions/` and live under `versions/`. In particular, the shared
-checkout uses the Python environment in `versions/2026-11-12-r1`; the frontend
-build uses the Node installation in
-`versions/stage1-detectors-20261129-r1/validation`. Keep both available.
+The live configuration, database and annotation storage are under `runtimes/live/`.
+Code snapshots live under `versions/`. Downloaded model weights live under
+`models/`.
 
-After source is updated, publish a release and point `current` at it. See
-[run-pilot-and-publish-releases.md](run-pilot-and-publish-releases.md).
+After source is updated on GitHub, publish a release and point `current` at it.
+See [run-pilot-and-publish-releases.md](run-pilot-and-publish-releases.md).

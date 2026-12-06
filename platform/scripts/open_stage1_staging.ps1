@@ -8,7 +8,7 @@ param([switch]$NoWait)
 
 $B = "/ems/elsc-labs/habib-n/tal.kupferman/Project_Annotation_Platform"
 $R = "$B/current"
-$S = "$B/runtime-staging-stage1"
+$S = "$B/runtimes/staging-stage1"
 $port = 18781
 
 # Windows PowerShell 5.1 turns ssh's stderr banner into a terminating error under "Stop",

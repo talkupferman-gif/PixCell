@@ -256,7 +256,7 @@ def build_app_url(port, code, open_path):
 REMOTE_PRELUDE = r"""
 set -u
 umask 007
-STATE="$PROJECT/runtime"
+STATE="$PROJECT/runtimes/live"
 CLIENTS="$STATE/clients"
 resolve_time() {
     if [ "$JOB_TIME" != "auto" ]; then printf '%s' "$JOB_TIME"; return; fi
@@ -698,7 +698,7 @@ class Supervisor(threading.Thread):
         if len(self.submit_times) > 3:
             raise Fatal(
                 "The cluster node keeps ending right after it is requested. "
-                "Check the newest runtime/service-JOBID.log on the cluster.")
+                "Check the newest runtimes/live/service-JOBID.log on the cluster.")
 
     def describe(self, job, status):
         parts = [f"Node {job.node} (job {job.job_id})"]

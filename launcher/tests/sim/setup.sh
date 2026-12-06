@@ -72,9 +72,9 @@ EOF
 make_release r1
 make_release r2
 ln -s "$SIM/proj/versions/r1" "$SIM/proj/current"
-mkdir -p "$SIM/proj/runtime"
-touch "$SIM/proj/runtime/config.yaml"
-echo 18790 > "$SIM/proj/runtime/port"
+mkdir -p "$SIM/proj/runtimes/live"
+touch "$SIM/proj/runtimes/live/config.yaml"
+echo 18790 > "$SIM/proj/runtimes/live/port"
 
 # the fake "node" server
 (cd "$SIM/www" && nohup python3 -m http.server 18790 --bind 127.0.0.1 >/dev/null 2>&1 &)

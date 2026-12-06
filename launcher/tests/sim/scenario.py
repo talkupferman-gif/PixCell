@@ -51,9 +51,9 @@ ev = wait_event("launch")
 print("  launch url:", ev[1])
 assert ev[1].startswith("http://127.0.0.1:18781/login#ssh=" + "A" * 43)
 time.sleep(8)
-print("  jobs:", wsl("ls /tmp/pixsim/jobs; cat /tmp/pixsim/proj/runtime/service.job /tmp/pixsim/proj/runtime/service.next"))
+print("  jobs:", wsl("ls /tmp/pixsim/jobs; cat /tmp/pixsim/proj/runtimes/live/service.job /tmp/pixsim/proj/runtimes/live/service.next"))
 print("  sbatch args:", wsl("cat /tmp/pixsim/jobs/101.args; cat /tmp/pixsim/jobs/102.args"))
-assert wsl("test -s /tmp/pixsim/proj/runtime/service.next && echo yes") == "yes", "successor not queued"
+assert wsl("test -s /tmp/pixsim/proj/runtimes/live/service.next && echo yes") == "yes", "successor not queued"
 print("  tunnels:", ssh_procs())
 
 print("B: kill the tunnel, expect recovery")
@@ -72,8 +72,8 @@ for _ in range(10):
     ev = wait_event("status")
     if ev[1] == "Connected" and "102" in ev[2]:
         break
-print("  service.job:", wsl("cat /tmp/pixsim/proj/runtime/service.job"), "next exists:",
-      wsl("test -e /tmp/pixsim/proj/runtime/service.next && echo yes || echo no"))
+print("  service.job:", wsl("cat /tmp/pixsim/proj/runtimes/live/service.job"), "next exists:",
+      wsl("test -e /tmp/pixsim/proj/runtimes/live/service.next && echo yes || echo no"))
 
 print("D: stop, tunnel must die; the last one out stops the node")
 sup.stop()
@@ -84,5 +84,5 @@ print("  tunnels after stop:", ssh_procs())
 sup.cluster.close()
 print("  jobs now:", wsl("ls /tmp/pixsim/jobs | grep -v '\\.' | tr '\\n' ' '"))
 assert wsl("ls /tmp/pixsim/jobs | grep -v '\\.' | wc -l") == "0", "node was not stopped"
-assert wsl("ls /tmp/pixsim/proj/runtime/clients | wc -l") == "0", "lease not removed"
+assert wsl("ls /tmp/pixsim/proj/runtimes/live/clients | wc -l") == "0", "lease not removed"
 print("ALL OK")

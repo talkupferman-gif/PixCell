@@ -3,7 +3,7 @@
 Source of truth for the AstroSeg annotation pilot: web app, ML package, and
 Windows one-click launcher. On the ELSC cluster, deploy copies under
 `Project_Annotation_Platform/versions/`; `current` selects the live code.
-Live lab data (database, uploads, config) stays in `runtime/` and is not in
+Live lab data (database, uploads, config) stays in `runtimes/live/` and is not in
 this repo. Downloaded model weights live in `models/`.
 
 ## Layout
@@ -20,7 +20,7 @@ this repo. Downloaded model weights live in `models/`.
 1. [Open the app with PixCell.exe](docs/open-app-with-pixcell-launcher.md) —
    install, connect, shared node, build and test the launcher.
 2. [Edit and sync source on the cluster](docs/edit-and-sync-source-on-cluster.md) —
-   clone `platform.git`, pull/push, shared `main/` checkout.
+   GitHub is the source of truth; deploy into `versions/` and point `current`.
 3. [Run the pilot and publish releases](docs/run-pilot-and-publish-releases.md) —
    members, roles, Slurm node, staging, go-live, how everyone picks up a new
    version.

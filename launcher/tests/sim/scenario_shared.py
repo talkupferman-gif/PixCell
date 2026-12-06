@@ -12,7 +12,7 @@ import pixcell_launcher as L
 config = dict(L.DEFAULT_CONFIG)
 config.update(ssh_host="sim", ssh_command=str(HERE / "fake_ssh.cmd"),
               project_dir="/tmp/pixsim/proj", port=18781)
-STATE = "/tmp/pixsim/proj/runtime"
+STATE = "/tmp/pixsim/proj/runtimes/live"
 failures = []
 
 

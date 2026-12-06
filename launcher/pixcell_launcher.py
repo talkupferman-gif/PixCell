@@ -27,7 +27,7 @@ import sys
 import threading
 import time
 import urllib.parse
-import urllib.request
+from http.client import HTTPConnection, HTTPException
 from ctypes import wintypes
 from pathlib import Path
 
@@ -109,7 +109,7 @@ def setup_logging(verbose=False):
 def load_config():
     config = dict(DEFAULT_CONFIG)
     try:
-        config.update(json.loads(CONFIG_PATH.read_text(encoding="utf-8")))
+        config.update(json.loads(CONFIG_PATH.read_text(encoding="utf-8-sig")))
     except FileNotFoundError:
         pass
     except (OSError, ValueError):
@@ -373,7 +373,7 @@ flock -u 9; exec 9>&-
 if [ "$action" = submit ]; then
     T=$(resolve_time)
     echo "PIXCELL:MSG|submitting node with time limit $T"
-    bash "$PROJECT/current/platform/scripts/start_pilot.sh" "$T" 2>&1 | sed 's/^/PIXCELL:MSG|/'
+    PIXCELL_CLIENT_ID="$CLIENT_ID" PIXCELL_GRACE_MINUTES="$GRACE_MINUTES" bash "$PROJECT/current/platform/scripts/start_pilot.sh" "$T" 2>&1 | sed 's/^/PIXCELL:MSG|/'
     rc=${PIPESTATUS[0]}
     [ "$rc" -eq 0 ] || exit "$rc"
 fi
@@ -444,8 +444,16 @@ T=$(resolve_time)
 """
 
 GRANT_SCRIPT = r"""
-ANNOTATOR_CONFIG="$STATE/config.yaml" "$PROJECT/current/venv/bin/python" \
-    "$PROJECT/current/platform/scripts/issue_pilot_login.py"
+load_state
+REL=$(readlink -f "$PROJECT/current")
+if [ -n "$cur_info" ]; then
+    cmd=$(scontrol show job -o "$cur" 2>/dev/null | tr ' ' '\n' | sed -n 's/^Command=//p' | head -n 1)
+    case "$cmd" in
+        "$PROJECT"/versions/*/platform/scripts/serve_pilot.sh) REL=${cmd%/platform/scripts/serve_pilot.sh} ;;
+    esac
+fi
+ANNOTATOR_CONFIG="$STATE/config.yaml" "$REL/venv/bin/python" \
+    "$REL/platform/scripts/issue_pilot_login.py"
 """
 
 
@@ -524,14 +532,14 @@ class JobObject:
             log.exception("Could not add process %s to the job object", process.pid)
 
 
-def acquire_single_instance():
+def acquire_single_instance(preview=False):
     """Return a mutex handle, or None when another launcher is running."""
     if os.name != "nt":
         return object()
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
     kernel32.CreateMutexW.restype = wintypes.HANDLE
     kernel32.CreateMutexW.argtypes = [wintypes.LPVOID, wintypes.BOOL, wintypes.LPCWSTR]
-    handle = kernel32.CreateMutexW(None, False, "Local\\PixCellLauncher")
+    handle = kernel32.CreateMutexW(None, False, "Local\\PixCellPreview" if preview else "Local\\PixCellLauncher")
     if ctypes.get_last_error() == 183:  # ERROR_ALREADY_EXISTS
         return None
     return handle
@@ -566,13 +574,22 @@ def pick_local_port(preferred):
     raise Fatal("No free local port is available.")
 
 
-def health_ok(port, timeout=5):
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+def health_ok(port, timeout=5, release=None):
+    connection = HTTPConnection("127.0.0.1", port, timeout=timeout)
     try:
-        with opener.open(f"http://127.0.0.1:{port}/api/health", timeout=timeout) as response:
-            return response.status == 200
-    except Exception:
+        connection.request("GET", "/api/health")
+        with connection.getresponse() as response:
+            if response.status != 200:
+                return False
+            # Releases predating the readiness identity still return HTTP 200.
+            if release:
+                advertised = json.load(response).get("release")
+                return advertised is None or advertised == release
+            return True
+    except (OSError, HTTPException, ValueError, AttributeError):
         return False
+    finally:
+        connection.close()
 
 
 # --------------------------------------------------------------------------
@@ -805,12 +822,12 @@ class Supervisor(threading.Thread):
                 creationflags=CREATE_NO_WINDOW if os.name == "nt" else 0)
         self.jobs.add(self.tunnel)
 
-    def wait_healthy(self, timeout):
+    def wait_healthy(self, timeout, release=None):
         deadline = time.time() + timeout
         while time.time() < deadline:
             if self.tunnel is None or self.tunnel.poll() is not None:
                 return False
-            if health_ok(self.local_port):
+            if health_ok(self.local_port, release=release):
                 return True
             self.wait(3)
         return False
@@ -836,7 +853,7 @@ class Supervisor(threading.Thread):
             job, status = self.ensure_node(initial=not connected_once)
             self.say("Connecting", f"Opening a tunnel to {job.node}")
             self.start_tunnel(job.node, status.port)
-            if not self.wait_healthy(HEALTH_TIMEOUT_SECONDS):
+            if not self.wait_healthy(HEALTH_TIMEOUT_SECONDS, status.release):
                 log.warning("Server on %s did not become healthy", job.node)
                 self.kill_tunnel()
                 self.wait(5)
@@ -899,17 +916,82 @@ class Supervisor(threading.Thread):
 # User interface
 # --------------------------------------------------------------------------
 
-def run_app(config, open_path):
+class PreviewCluster(Cluster):
+    def preview(self, action, release=""):
+        output = self.run(
+            'REL=$(readlink -f "$PROJECT/current")\n'
+            '"$REL/venv/bin/python" "$REL/platform/scripts/preview_runtime.py" '
+            '"$PROJECT" "$ACTION" "$CLIENT_ID" "$RELEASE"\n',
+            extra={"ACTION": action, "RELEASE": release},
+        )
+        return json.loads(output.strip().splitlines()[-1]) if action != "stop" else output
+
+    def close(self):
+        return self.preview("stop")
+
+
+class PreviewSupervisor(Supervisor):
+    def __init__(self, config, events, jobs, open_path, release):
+        super().__init__(config, events, jobs, open_path)
+        self.cluster = PreviewCluster(config, __import__("uuid").uuid4().hex)
+        self.release = release
+
+    def loop(self):
+        self.cluster.preview("start", self.release)
+        deadline = time.monotonic() + 300
+        while time.monotonic() < deadline:
+            info = self.cluster.preview("status")
+            if info["state"] == "ENDED":
+                raise Fatal("The preview ended. Inspect preview.log in its cluster runtime directory.")
+            self.say("Preparing read-only preview", self.release)
+            if info.get("port"):
+                self.start_tunnel(info["node"], info["port"])
+                if self.wait_healthy(10):
+                    grant = self.cluster.preview("grant")["grant"]
+                    self.events.put(("launch", build_app_url(self.local_port, grant, self.open_path)))
+                    self.say("Read-only preview", f"{self.release} · {info['captured']}", connected=True)
+                    while True:
+                        self.wait(30)
+                        if self.cluster.preview("status")["state"] == "ENDED":
+                            raise Fatal("The read-only preview allocation ended.")
+                self.kill_tunnel()
+            self.wait(3)
+        raise Fatal("The read-only preview did not become ready within five minutes.")
+
+
+def pick_preview(config):
+    import tkinter as tk
+    from tkinter import ttk
+
+    releases = PreviewCluster(config).preview("list")
+    if not releases:
+        raise Fatal("There are no older releases available for preview.")
+    root = tk.Tk()
+    root.title("Preview older PixCell release")
+    tk.Label(root, text="Select a release for read-only preview").pack(padx=20, pady=10)
+    choice = ttk.Combobox(root, values=releases, state="readonly", width=48)
+    choice.current(0)
+    choice.pack(padx=20)
+    result = []
+    def accept():
+        result.append(choice.get())
+        root.destroy()
+    tk.Button(root, text="Open preview", command=accept).pack(pady=10)
+    root.mainloop()
+    return result[0] if result else None
+
+
+def run_app(config, open_path, preview=None):
     import tkinter as tk
     from tkinter import messagebox
 
     events = queue.Queue()
     jobs = JobObject()
-    supervisor = Supervisor(config, events, jobs, open_path)
+    supervisor = PreviewSupervisor(config, events, jobs, open_path, preview) if preview else Supervisor(config, events, jobs, open_path)
     state = {"browser": None, "fallback": False, "closing": False}
 
     root = tk.Tk()
-    root.title(f"{APP_NAME} connection")
+    root.title(f"{APP_NAME} connection · {LAUNCHER_BUILD}")
     root.geometry("380x150")
     root.resizable(False, False)
     status_var, detail_var = tk.StringVar(value="Starting..."), tk.StringVar(value="")
@@ -944,8 +1026,9 @@ def run_app(config, open_path):
             os.startfile(url)  # noqa: S606 - local URL we built ourselves
             events.put(("fallback",))
             return
-        PROFILE_DIR.mkdir(parents=True, exist_ok=True)
-        command = [str(browser), f"--app={url}", f"--user-data-dir={PROFILE_DIR}",
+        profile = PROFILE_DIR.with_name("preview-profile") if preview else PROFILE_DIR
+        profile.mkdir(parents=True, exist_ok=True)
+        command = [str(browser), f"--app={url}", f"--user-data-dir={profile}",
                    "--no-first-run", "--no-default-browser-check", "--disable-background-mode",
                    # A private profile should not offer to sync the user's Windows account.
                    "--disable-sync", "--disable-features=msImplicitSignin,msEdgeSyncPromo"]
@@ -1045,9 +1128,13 @@ def show_error(title, message):
         log.exception("Could not show error dialog")
 
 
+LAUNCHER_BUILD = "cluster-history-preview-20261206-healthfix"
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Open PixCell on the cluster with one click.")
+    parser.add_argument("--version", action="version", version=LAUNCHER_BUILD)
     parser.add_argument("--host", help="SSH host (saved for next time)")
+    parser.add_argument("--preview", nargs="?", const="", metavar="RELEASE", help="Open a read-only older release")
     parser.add_argument("--path", help="App page to open, such as /stacks/ID/cascade")
     parser.add_argument("--status", action="store_true", help="Print the node status and exit")
     parser.add_argument("--verbose", action="store_true")
@@ -1067,7 +1154,7 @@ def main(argv=None):
         print(f"port={status.port} job={status.job} next={status.successor}")
         return 0
 
-    mutex = acquire_single_instance()
+    mutex = acquire_single_instance(preview=args.preview is not None)
     if mutex is None:
         show_error(APP_NAME, "PixCell is already running.")
         return 1
@@ -1081,7 +1168,12 @@ def main(argv=None):
     atexit.register(set_keep_awake, False)
     open_path = args.path or config["open_path"]
     try:
-        run_app(config, open_path)
+        preview = args.preview
+        if preview == "":
+            preview = pick_preview(config)
+            if preview is None:
+                return 0
+        run_app(config, open_path, preview)
     except Exception as exc:
         log.exception("Launcher crashed")
         show_error(f"{APP_NAME} stopped", f"{exc}\n\nLog: {LOG_PATH}")

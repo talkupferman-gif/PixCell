@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from annotator_platform.config import INSECURE_DEFAULT, get_settings
 from annotator_platform.db.models import Base, Project, ProjectMember, Role, User
+from annotator_platform.services import stack_history
 from annotator_platform.db import cascade as _cascade_tables  # register additive tables
 from annotator_platform.db import simple_flow as _simple_flow_tables  # noqa: F401
 
@@ -64,6 +65,7 @@ def init_db(*, reset: bool = False) -> None:
         _bootstrap_admin()
         with SessionLocal() as db:
             sync_site_admins(db)
+            stack_history.seed(db)
     except BaseException:
         _engine.dispose()
         SessionLocal = None

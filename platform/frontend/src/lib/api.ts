@@ -32,6 +32,7 @@ export async function api<T = any>(
     const text = await res.text();
     throw new Error(text || res.statusText);
   }
+  if (init.method && init.method !== "GET") window.dispatchEvent(new Event("pixcell-edit"));
   if (res.status === 204) return undefined as T;
   const ct = res.headers.get("content-type") || "";
   if (ct.includes("application/json")) return res.json();

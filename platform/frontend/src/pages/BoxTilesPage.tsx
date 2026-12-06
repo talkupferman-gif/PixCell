@@ -6,7 +6,7 @@ import { DetectorRuns, Overlay, PlaneRun } from "../components/DetectorRuns";
 import { ModelResults } from "../components/ModelResults";
 import { HAND, PROPOSAL_COLOR, Sourced, sourceColors, sourceLabel } from "../lib/boxSources";
 
-import { EditorTools, useHistory, useRuler, useEditorKeys } from "../components/EditorTools";
+import { EditorTools, useRuler, useEditorKeys } from "../components/EditorTools";
 
 type Box = Sourced & { id: string; xyxy: number[]; target_xy?: number[]; deleted?: boolean };
 type NeighborBox = Box & { owner: string };
@@ -130,28 +130,11 @@ export default function BoxTilesPage() {
   );
 
   const ruler = useRuler(activeId || "");
-  const history = useHistory<Box[]>((activeId || "") + String(tile?.complete));
   const [imagePath, setImagePath] = useState("");
   const editable = !!tile && !tile.complete && !isGuest();
-  async function restore(direction:"undo"|"redo") {
-    if (!editable || busy || !tile) return;
-    const rows = direction === "undo" ? history.past : history.future;
-    if (!rows.length) return;
-    setBusy(true);
-    try {
-      await saveBoxes(rows[rows.length-1], tile.version, direction);
-      setSelected(""); setReviewing(null); setEditBox(""); setTool("select");
-      setStatus("Boxes saved");
-    } catch (err:any) { setError(err.message); }
-    finally { setBusy(false); }
-  }
   useEditorKeys(event => {
     if (!activeId) return;
     if (event.key === "Escape") ruler.clear();
-    if (event.ctrlKey && ["z","y"].includes(event.key.toLowerCase())) {
-      event.preventDefault();
-      void restore(event.key.toLowerCase() === "z" ? "undo" : "redo");
-    }
   });
 
   const selectedBox = boxes.find((b) => b.id === selected);
@@ -221,13 +204,12 @@ export default function BoxTilesPage() {
   );
   const proposal = overlays.find((p) => p.id === selected);
 
-  async function saveBoxes(next: Box[], version: number, direction?: "undo" | "redo") {
+  async function saveBoxes(next: Box[], version: number) {
     if (!tile) return tile;
     const saved = await api<Tile>(`/api/detection-tiles/${tile.id}/boxes`, {
       method: "PUT",
       body: JSON.stringify({ boxes: next, base_version: version }),
     });
-    history.record(boxes, direction);
     setTile(saved);
     setBoxes(saved.boxes.filter((b) => !b.deleted));
     setTiles((prev) => prev.map((t) => (t.id === saved.id ? { ...t, ...saved } : t)));
@@ -303,7 +285,6 @@ export default function BoxTilesPage() {
     const result = await api(`/api/detection-tiles/${tile.id}/detector-runs/${p.run}/${p.proposal}`, {
       method:"POST",body:JSON.stringify({decision,bounds,version:tile.version})
     });
-    if (decision === "accept") history.record(boxes);
     setTile(result.tile);
     setBoxes(result.tile.boxes.filter((b:Box)=>!b.deleted));
     setTiles((prev) => prev.map((t) => (t.id === result.tile.id ? { ...t, ...result.tile } : t)));
@@ -465,8 +446,7 @@ export default function BoxTilesPage() {
 
           <EditorTools ruler={ruler} path={imagePath} bounds={"Origin (" + tile.x + ", " + tile.y + "), " + tile.width + " × " + tile.height + " px"}
             size={selectedBox ? "Box: " + (selectedBox.xyxy[2]-selectedBox.xyxy[0]) + " × " + (selectedBox.xyxy[3]-selectedBox.xyxy[1]) + " px" : ""}
-            editable={editable} undo={!busy && history.past.length ? () => restore("undo") : undefined}
-            redo={!busy && history.future.length ? () => restore("redo") : undefined}
+            editable={editable}
             help="Right-click opposite box corners or Shift+drag in Draw box. Shift+drag a selected box to move or resize it. Ctrl+click deletes a box · Ctrl+Z / Ctrl+Y undo / redo."/>
 
           <div className="cascade-view">

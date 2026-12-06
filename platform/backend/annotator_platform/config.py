@@ -117,7 +117,14 @@ def get_settings() -> Settings:
         path = Path(explicit).expanduser().resolve()
         if not path.is_file():
             raise FileNotFoundError(path)
-        return Settings(**_load_yaml(path))
+        settings = Settings(**_load_yaml(path))
+        release_value = os.environ.get("PIXCELL_RELEASE_ROOT")
+        if release_value:
+            release = Path(release_value)
+            settings.app.frontend_dist = release / "platform/frontend/dist"
+            settings.scheduler.python_env = str(release / "venv/bin/python")
+            settings.astroseg.package_path = str(release / "astroseg")
+        return settings
     for candidate in (
         Path(ROOT / "configs" / "config.yaml"),
         Path(ROOT / "config.yaml"),

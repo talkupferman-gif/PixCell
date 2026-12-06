@@ -65,36 +65,9 @@ only, set `ANNOTATOR_ALLOW_INSECURE_DEFAULTS=1`.
 
 ## Releasing a new version
 
-Each version lives in its own `versions/NAME` folder and `current` links to the
-live one, so a new version never overwrites the previous one.
-
-1. Unpack the new version into `versions/NAME` with LF line endings (on Windows,
-   `git -c core.autocrlf=false archive`), and make `platform/scripts/*.sh`
-   executable. Copy the previous release's `venv/bin/python` wrapper and change
-   its `PYTHONPATH` to `versions/NAME`; it runs the shared interpreter in
-   `versions/2026-11-12-r1/venv`.
-2. Back up the database, which is safe even while the service runs:
-   `current/venv/bin/python -c "import sqlite3; sqlite3.connect('runtimes/live/annotator.db').backup(sqlite3.connect('runtimes/live/backups/annotator-DATE.db'))"`
-3. Try it on a copy first. Create `runtimes/staging` with copies of `config.yaml`,
-   `bind-host` if present, and the database backup. In that `config.yaml`:
-   - point `database.url` at the copied database and `storage.root` at an empty
-     or copied folder, so staging edits never reach live data;
-   - point `app.frontend_dist` at `versions/NAME`;
-   - add `auth.site_admins`.
-
-   `scheduler.python_env` and `astroseg.package_path` choose the code that
-   training and prediction jobs run, which can be a different release; change
-   them only when the new version changes the models.
-   Write a free port such as `18781` into `runtimes/staging/port`, then submit it:
-   `PILOT_STATE=runtimes/staging versions/NAME/platform/scripts/start_pilot.sh`.
-   Tunnel to that port, test, then `scancel "$(cat runtimes/staging/service.job)"`
-   and close the tunnel.
-4. Go live: back up `runtimes/live/config.yaml`, make the same changes in it, run
-   `scancel "$(cat runtimes/live/service.job)"` and `ln -sfn "$PWD/versions/NAME" current`,
-   then start the pilot as usual.
-5. To roll back, stop the job, restore the `runtimes/live/config.yaml` backup, link
-   `current` to the previous release, and start again. The database schema is
-   unchanged, so the previous release reads it as is.
+Each release lives in `versions/NAME` and `current` points to the live release.
+To prepare a candidate, verify it on Slurm, and queue its activation, follow
+[Cluster release and stack history operations](cluster-release-and-stack-history.md).
 
 ### How people pick up a new version (PixCell.exe)
 
@@ -118,10 +91,9 @@ minutes after its last touch.
   immediately if nobody has the app open when it starts, so a handover at the
   time limit never switches versions under people who are working.
 
-So to publish: unpack the release, link `current`, and tell people to close and
-reopen the app. If you need to move everyone sooner, do step 4 above.
-Releases must include the current `serve_pilot.sh`, or nodes cannot be stopped
-remotely.
+A staged release becomes current when the old service has stopped and a new
+live session starts. The backend and frontend use the same release for the
+lifetime of the service allocation.
 
 ## Pilot operation
 

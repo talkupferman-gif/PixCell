@@ -88,9 +88,6 @@ export default function CascadePage() {
     etag?: string;
   }>({});
   const [dialog, setDialog] = useState("");
-  const [undoItems, setUndoItems] = useState<any[]>([]),
-    [redoItems, setRedoItems] = useState<any[]>([]);
-  const replaying = useRef(false);
   const [detectorOptions, setDetectorOptions] = useState({
     size: 512,
     scale: 1,
@@ -356,19 +353,6 @@ export default function CascadePage() {
         { method: "PUT", body: JSON.stringify(body) },
       );
       localStorage.removeItem(boxDraftKey);
-      if (!replaying.current) {
-        setUndoItems((items) => [
-          ...items,
-          {
-            kind,
-            key,
-            before: existing?.payload || { ...result.payload, deleted: true },
-            after: result.payload,
-            version: result.version,
-          },
-        ]);
-        setRedoItems([]);
-      }
       setStatus("Saved");
       return result;
     } catch (e: any) {
@@ -397,61 +381,8 @@ export default function CascadePage() {
     setPending(drafts(stackId!, draftOwner).length);
     if (r.status !== "applied")
       throw Error("Mask edit conflict. Open Review & recovery to resolve.");
-    setUndoItems((items) => [...items, { kind: "operation", opId: r.op_id }]);
-    setRedoItems([]);
     setState((s: any) => ({ ...s, revision: r.result_revision }));
     await refreshMasks();
-  }
-  async function undoRedo(redo = false) {
-    const items = redo ? redoItems : undoItems;
-    const item = items[items.length - 1];
-    if (!item) return;
-    replaying.current = true;
-    try {
-      let inverse;
-      if (item.kind === "operation") {
-        const result = await api(
-          `/api/stacks/${stackId}/ops/${item.opId}/inverse`,
-          { method: "POST", body: JSON.stringify({ client_op_id: uid() }) },
-        );
-        inverse = { ...item, opId: result.op_id };
-      } else {
-        const result = await save(
-          item.kind,
-          item.key,
-          redo ? item.after : item.before,
-          item.version,
-        );
-        inverse = { ...item, version: result.version };
-        // Following edits of the same box must use the new version created by this inverse.
-        const update = (entries: any[]) =>
-          entries
-            .slice(0, -1)
-            .map((entry) =>
-              entry.key === item.key
-                ? { ...entry, version: result.version }
-                : entry,
-            );
-        if (redo) setRedoItems(update);
-        else setUndoItems(update);
-      }
-      if (item.kind === "operation") {
-        if (redo) setRedoItems((entries) => entries.slice(0, -1));
-        else setUndoItems((entries) => entries.slice(0, -1));
-      }
-      const advance = (entries: any[]) => [
-        ...entries.map((entry) =>
-          item.key && entry.key === item.key
-            ? { ...entry, version: inverse.version }
-            : entry,
-        ),
-        inverse,
-      ];
-      if (redo) setUndoItems(advance);
-      else setRedoItems(advance);
-    } finally {
-      replaying.current = false;
-    }
   }
   async function modifyBox(id: string, xyxy: number[], target_xy: number[]) {
     const original = boxes.find((item: any) => item.key === id);
@@ -554,14 +485,6 @@ export default function CascadePage() {
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement)?.matches("input,textarea,select")) return;
-      if (
-        (e.ctrlKey || e.metaKey) &&
-        (e.key.toLowerCase() === "z" || e.key.toLowerCase() === "y")
-      ) {
-        e.preventDefault();
-        action(() => undoRedo(e.shiftKey || e.key.toLowerCase() === "y"));
-        return;
-      }
       if (dialog) return;
       if (
         (e.key === "Delete" || e.key === "Backspace") &&
@@ -590,8 +513,6 @@ export default function CascadePage() {
     stack?.planes.length,
     cell?.id,
     state.revision,
-    undoItems,
-    redoItems,
     dialog,
     box,
     workspace,
@@ -1285,20 +1206,6 @@ export default function CascadePage() {
             <button onClick={() => setError("")}>Dismiss</button>
           </div>
         )}
-        <div className="edit-history-toolbar">
-          <button
-            disabled={busy || !undoItems.length}
-            onClick={() => action(() => undoRedo())}
-          >
-            Undo
-          </button>
-          <button
-            disabled={busy || !redoItems.length}
-            onClick={() => action(() => undoRedo(true))}
-          >
-            Redo
-          </button>
-        </div>
         {conflict && (
           <section className="card">
             <h3>Concurrent edit</h3>

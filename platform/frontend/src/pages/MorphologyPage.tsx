@@ -1,3 +1,4 @@
+import StackHistory from "../components/StackHistory";
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import AnnotationCanvas, { ToolMode } from "../components/AnnotationCanvas";
@@ -6,6 +7,7 @@ import { api, getToken, isGuest } from "../lib/api";
 import { EditorTools, useHistory, useRuler, useEditorKeys } from "../components/EditorTools";
 
 type CellSet = {
+  source_stack_id?: string;
   source_file: string;
   path: string;
   meta?: {planes: Record<string,string>};
@@ -276,6 +278,7 @@ export default function MorphologyPage() {
     const planes = cell.planes?.length ? cell.planes : ["000"];
     return (
       <div className="cascade-page image-first">
+        {cell.source_stack_id && <StackHistory key={cell.source_stack_id} stackId={cell.source_stack_id} />}
         <nav className="image-workspace-menu" aria-label="Workspace menu"><h1>Annotate Morphology</h1>
           <button type="button" disabled={busy} onClick={() => setActiveId(null)}>
             ← Cells
@@ -363,7 +366,7 @@ export default function MorphologyPage() {
           </div>
 
           <EditorTools ruler={ruler} path={cell.meta?.planes[planeKey] && cell.path + "/" + cell.meta.planes[planeKey]}
-            size={"Mask area: " + area.toLocaleString() + " px²"} editable={editable} undo={undo} redo={redo}
+            size={"Mask area: " + area.toLocaleString() + " px²"} editable={editable} undo={cell.source_stack_id ? undefined : undo} redo={cell.source_stack_id ? undefined : redo}
             help="D draws · E erases · X toggles mask · Ctrl+click a painted pixel to delete the whole plane mask · Ctrl+Z / Ctrl+Y undo / redo."/>
           <div className="cascade-view">
             <AnnotationCanvas

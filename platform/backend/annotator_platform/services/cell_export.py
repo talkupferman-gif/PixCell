@@ -317,6 +317,33 @@ def export_tile_boxes_to_cell_sets(
     return created
 
 
+def fork_cell_folder(cell, *, recropping=False):
+    """Write linked morphology edits to a folder published by the DB commit."""
+    import os
+    import shutil
+    import uuid
+
+    if not cell.source_stack_id:
+        return
+    source = Path(cell.path)
+    parent = get_settings().storage_root / "cell-history" / cell.id
+    parent.mkdir(parents=True, exist_ok=True)
+    destination = parent / uuid.uuid4().hex
+
+    def copy_asset(src, dst):
+        # Metadata and crops have legacy writers that write in place.
+        if not recropping and Path(src).suffix.lower() == ".png":
+            try:
+                os.link(src, dst)
+                return dst
+            except OSError:
+                pass
+        return shutil.copy2(src, dst)
+
+    shutil.copytree(source, destination, copy_function=copy_asset)
+    cell.path = str(destination)
+
+
 def refresh_existing_cell_set(
     db: Session,
     cell: CellSet,
@@ -340,6 +367,8 @@ def refresh_existing_cell_set(
     if not center or center.missing or not center.absolute_path:
         raise ValueError(f"Center plane missing for cell {cell.id}")
     neighbor_prev, neighbor_next = _neighbor_planes(planes, center)
+    fork_cell_folder(cell, recropping=True)
+    folder = Path(cell.path)
     new_meta = _write_cell_folder(
         folder,
         center=center,

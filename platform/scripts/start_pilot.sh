@@ -15,6 +15,19 @@ if [[ -s "$state/service.job" ]]; then
         exit 0
     fi
 fi
+if [[ "$state" == "$project/runtimes/live" && -f "$state/release-control.py" ]]; then
+    if [[ -s "$state/service.next" ]]; then
+        next=$(<"$state/service.next")
+        if [[ $next =~ ^[0-9]+$ ]] && [[ -n $(squeue --noheader --jobs "$next" --format '%i' 2>/dev/null) ]]; then
+            printf '%s\n' "$next" > "$state/service.job"
+            exit 0
+        fi
+    fi
+    flags=()
+    clients=$(find "$state/clients" -maxdepth 1 -type f -mmin "-${PIXCELL_GRACE_MINUTES:-30}" ! -name "${PIXCELL_CLIENT_ID:-}" -print -quit 2>/dev/null || true)
+    [[ -n "$clients" ]] || flags+=(--allow-pending)
+    release=$(python3 "$state/release-control.py" "$project" activate "${flags[@]}")
+fi
 job=$(sbatch --parsable --partition=elscn.q --nodes=1 --ntasks=1 --cpus-per-task=2 \
     --mem=4G --time="${1:-08:00:00}" --job-name="astroseg-pilot${PILOT_STATE:+-staging}" \
     --chdir="$release/platform" --output="$state/service-%j.log" \

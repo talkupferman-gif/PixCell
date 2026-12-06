@@ -66,6 +66,8 @@ def create_app() -> FastAPI:
     app.include_router(detectors_router, prefix="/api")
     from annotator_platform.api.stack_management import router as management_router
     app.include_router(management_router, prefix="/api")
+    from annotator_platform.api.stack_versions import router as stack_versions_router
+    app.include_router(stack_versions_router, prefix="/api")
     app.include_router(ws_router)
 
     dist = settings.app.frontend_dist

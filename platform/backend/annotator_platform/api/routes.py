@@ -175,6 +175,12 @@ async def authorize_request(request: Request, db: Session = Depends(get_db)):
         if not roles or any(r not in (Role.owner, Role.admin) for r in roles.values()):
             raise HTTPException(403, "A project owner or admin is required")
 
+    if request.method in {"PUT", "PATCH", "POST", "DELETE"} and not route_path.endswith("/versions") and "/versions/" not in route_path:
+        from annotator_platform.services.stack_history import track
+        from starlette.concurrency import run_in_threadpool
+
+        await run_in_threadpool(track, db, user.id)
+
 
 GUEST_READ_ROUTES = {
     "/auth/me", "/projects", "/projects/{project_id}",
@@ -279,8 +285,14 @@ def guest_session(db: Session = Depends(get_db)):
 
 
 @router.get("/health")
-def health():
-    return {"ok": True, "service": get_settings().app.name}
+def health(db: Session = Depends(get_db)):
+    import os
+    from sqlalchemy import text
+
+    db.execute(text("SELECT 1"))
+    return {"ok": True, "service": get_settings().app.name,
+            "release": Path(os.environ["PIXCELL_RELEASE_ROOT"]).name
+            if "PIXCELL_RELEASE_ROOT" in os.environ else None}
 
 
 @router.post("/auth/login", response_model=TokenOut)

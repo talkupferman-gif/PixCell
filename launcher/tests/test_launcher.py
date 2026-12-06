@@ -1,10 +1,33 @@
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import pixcell_launcher as launcher  # noqa: E402
+
+
+class StartupTests(unittest.TestCase):
+    def test_loads_installer_settings_with_utf8_bom(self):
+        with tempfile.TemporaryDirectory() as directory:
+            config = Path(directory) / "launcher.json"
+            config.write_text('{"ssh_host": "test-cluster"}', encoding="utf-8-sig")
+            with patch.object(launcher, "CONFIG_PATH", config):
+                self.assertEqual(launcher.load_config()["ssh_host"], "test-cluster")
+
+    def test_tunnel_health_check_uses_plain_http(self):
+        with patch.object(launcher, "HTTPConnection") as connect:
+            connection = connect.return_value
+            response = connection.getresponse.return_value.__enter__.return_value
+            response.status = 200
+            response.read.return_value = b'{"release": "pilot"}'
+            self.assertTrue(launcher.health_ok(18780, release="pilot"))
+            self.assertFalse(launcher.health_ok(18780, release="different"))
+            connect.assert_called_with("127.0.0.1", 18780, timeout=5)
+            connection.request.assert_called_with("GET", "/api/health")
+            connection.close.assert_called()
 
 
 class DurationTests(unittest.TestCase):

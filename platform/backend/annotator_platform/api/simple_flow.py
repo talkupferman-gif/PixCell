@@ -27,6 +27,7 @@ from annotator_platform.db.simple_flow import CellSet, DetectionTile, StackTrash
 from annotator_platform.services.auth import GUEST_USERNAME, get_current_user
 from annotator_platform.services.cell_export import (
     export_tile_boxes_to_cell_sets,
+    fork_cell_folder,
     validate_imported_cell_folder,
 )
 from annotator_platform.services.detection_tiles import (
@@ -567,6 +568,12 @@ def update_mask(
         buffer = io.BytesIO()
         mask.save(buffer, format="PNG")
         data = buffer.getvalue()
+    if data == previous:
+        db.rollback()
+        return dict(ok=True, plane_key=body.plane_key, previous=base64.b64encode(previous).decode("ascii"),
+                    revision=revision)
+    fork_cell_folder(cell)
+    mask_path = Path(cell.path) / "mask" / f"{body.plane_key}.png"
     if data:
         mask_path.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.NamedTemporaryFile(dir=mask_path.parent, delete=False) as tmp:
@@ -604,6 +611,7 @@ def complete_cell(
     with Image.open(center_mask) as img:
         if not any(img.getdata()):
             raise HTTPException(422, "Center mask is empty")
+    fork_cell_folder(cell)
     (Path(cell.path) / "complete.json").write_text(
         json.dumps({"complete": True, "at": datetime.utcnow().isoformat()}),
         encoding="utf-8",
@@ -626,6 +634,7 @@ def reopen_cell(
     _membership_project(db, cell.project_id, user)
     cell.complete = False
     cell.updated_at = datetime.utcnow()
+    fork_cell_folder(cell)
     complete_marker = Path(cell.path) / "complete.json"
     if complete_marker.is_file():
         complete_marker.unlink()
@@ -653,6 +662,7 @@ def set_cell_quality(
     meta["quality_rating"] = int(body.rating)
     cell.meta_json = json.dumps(meta)
     cell.updated_at = datetime.utcnow()
+    fork_cell_folder(cell)
     folder_meta = Path(cell.path) / "meta.json"
     if folder_meta.is_file():
         try:

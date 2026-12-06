@@ -1,3 +1,4 @@
+import StackHistory from "./components/StackHistory";
 import { lazy, Suspense } from "react";
 import { Link, Navigate, Route, Routes, useLocation, useParams } from "react-router-dom";
 import { getToken, isGuest, setToken } from "./lib/api";
@@ -25,6 +26,7 @@ function BoxRoute() {
 
 function Shell({ children }: { children: React.ReactNode }) {
   const authed = !!getToken();
+  const { stackId } = useParams();
   return (
     <div className={isGuest() ? "app-shell guest-session" : "app-shell"}>
       <header className="topbar">
@@ -45,6 +47,7 @@ function Shell({ children }: { children: React.ReactNode }) {
           </>
         )}
       </header>
+      {stackId && <StackHistory key={stackId} stackId={stackId} />}
       {children}
     </div>
   );

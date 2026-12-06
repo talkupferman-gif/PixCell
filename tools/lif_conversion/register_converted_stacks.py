@@ -10,7 +10,7 @@
 
 Usage
   ANNOTATOR_PASSWORD=... register_converted_stacks.py --base-url http://127.0.0.1:8000 --username admin \
-      --stack-root /path/lif_converted [--group-by lif_pack|lif|pack|all] [--dry-run]
+      --stack-root /path/lif/lif_converted [--group-by lif_pack|lif|pack|all] [--dry-run]
 
 Never point this at the live pilot without the pilot owner's approval.
 """

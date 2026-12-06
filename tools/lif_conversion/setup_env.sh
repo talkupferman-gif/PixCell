@@ -4,7 +4,7 @@
 set -euo pipefail
 umask 007
 BASE_PY=/ems/elsc-labs/habib-n/tal.kupferman/.conda/envs/cellannotator/bin/python
-ENV_DIR=${LIF_ENV_DIR:-/ems/elsc-labs/habib-n/tal.kupferman/Project_Annotation_Platform/lif_env}
+ENV_DIR=${LIF_ENV_DIR:-/ems/elsc-labs/habib-n/tal.kupferman/Project_Annotation_Platform/lif/lif_env}
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 if [ ! -x "$ENV_DIR/bin/python" ]; then
   "$BASE_PY" -m venv --system-site-packages "$ENV_DIR"

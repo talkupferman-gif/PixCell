@@ -4,7 +4,7 @@
 For each stack dir: pick first/middle/last planes, read the raw channels straight from the LIF memory
 block (no readlif), rebuild the packed RGB with the stored normalisation bounds and require exact equality
 with the TIFF on disk. Also compares the minimal reader to readlif for the same raw plane.
-Usage: verify_conversion.py --stack-root <lif_converted> [--planes 3]
+Usage: verify_conversion.py --stack-root <lif/lif_converted> [--planes 3]
 """
 from __future__ import annotations
 

@@ -38,6 +38,6 @@ Training reuses up to two stack readers per dataset, with three plane handles pe
 
 ## Validation
 
-See [the validation record](TWO_STAGE_VALIDATION.md) for final suite results. Regression coverage includes cache eviction/output equivalence, duplicate-crop association, native crops and alignment, deterministic resume, bounded reader reuse/cleanup, input validation, conditional polling authorization, one-query viewport lookup, offline replay, conflict recovery and actual queued training/prediction.
+See [the validation record](two-stage-validation-record.md) for final suite results. Regression coverage includes cache eviction/output equivalence, duplicate-crop association, native crops and alignment, deterministic resume, bounded reader reuse/cleanup, input validation, conditional polling authorization, one-query viewport lookup, offline replay, conflict recovery and actual queued training/prediction.
 
 Real-stain thin-process accuracy, branch ownership, acquisition suitability, GPU memory/throughput and cluster storage behavior still require representative SVS stacks and expert annotations.

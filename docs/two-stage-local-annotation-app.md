@@ -2,9 +2,9 @@
 
 The new models live in `src/astroseg/cascade/`. The browser app lives in `offline_release/platform/`. This extends the cluster-oriented browser CellAnnotator, not the separate legacy desktop application in `CellAnnotater`. The previous models and annotation workspace remain available.
 
-No cluster deployment is part of this update. No real trained model weights or biological accuracy are supplied. See [the research and design decisions](docs/TWO_STAGE_RESEARCH.md) for architecture choices and limitations, and [the validation record](docs/TWO_STAGE_VALIDATION.md) for completed checks.
+No cluster deployment is part of this update. No real trained model weights or biological accuracy are supplied. See [the research and design decisions](two-stage-research-decisions.md) for architecture choices and limitations, and [the validation record](two-stage-validation-record.md) for completed checks.
 
-The latest [code, UI and runtime review](docs/TWO_STAGE_REVIEW.md) documents the measured export speedup, smaller initial browser bundle, cache limits and new regression coverage.
+The latest [code, UI and runtime review](two-stage-code-and-ui-review.md) documents the measured export speedup, smaller initial browser bundle, cache limits and new regression coverage.
 
 ## Start the local application
 

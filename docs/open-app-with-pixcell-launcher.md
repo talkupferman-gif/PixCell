@@ -1,4 +1,4 @@
-# PixCell launcher
+# Open the app with PixCell.exe
 
 `PixCell.exe` is a small Windows launcher. It contains no backend: the server
 keeps running on a cluster compute node.

@@ -1,6 +1,6 @@
 # Local two-stage implementation: validation record
 
-Updated after the code, UI and runtime review on 13 November 2026. These checks establish software behavior on synthetic inputs, not biological accuracy. See [the review and benchmark report](TWO_STAGE_REVIEW.md) for changes and measurements.
+Updated after the code, UI and runtime review on 13 November 2026. These checks establish software behavior on synthetic inputs, not biological accuracy. See [the review and benchmark report](two-stage-code-and-ui-review.md) for changes and measurements.
 
 ## Completed checks
 
@@ -29,6 +29,6 @@ The root model sources and the release source copy are synchronized. Existing re
 
 ## Start testing locally
 
-Run `Start-AstroSegCascadeLocal.ps1` from the project directory and open `http://127.0.0.1:8085`. The terminal prints the local login credentials. The default launch uses persistent synthetic demo projects; follow [TWO_STAGE.md](../TWO_STAGE.md) to configure a separate data directory for real SVS files.
+Run `Start-AstroSegCascadeLocal.ps1` from the project directory and open `http://127.0.0.1:8085`. The terminal prints the local login credentials. The default launch uses persistent synthetic demo projects; follow [two-stage-local-annotation-app.md](two-stage-local-annotation-app.md) to configure a separate data directory for real SVS files.
 
 Use the demo to exercise annotation, recovery, frozen exports and queued training. Before training for research, replace the demo data with independent real donors, review stack order/alignment, and freeze validation criteria.

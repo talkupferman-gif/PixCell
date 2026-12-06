@@ -1,4 +1,10 @@
-# AstroSeg cluster pilot
+# Run the pilot and publish releases
+
+How the live cluster app runs, who can use it, and how to publish a new code
+release. To open the app from Windows, prefer
+[open-app-with-pixcell-launcher.md](open-app-with-pixcell-launcher.md). To sync
+source before a release, see
+[edit-and-sync-source-on-cluster.md](edit-and-sync-source-on-cluster.md).
 
 The active release is linked at
 `/ems/elsc-labs/habib-n/tal.kupferman/Project_Annotation_Platform/current`.
@@ -6,27 +12,11 @@ The pilot database, annotation files, models and private configuration live unde
 `.pilot` in the same project. A single CPU Slurm allocation serves the browser
 app, API and collaboration socket on the same origin.
 
-From PowerShell on the university network or VPN, run this from the local AstroSeg
-directory:
-
-```powershell
-.\Start-AstroSegPilot.ps1
-```
-
-The launcher starts a local SSH tunnel and opens the browser. It uses the
-pilot owner's SSH access to sign in as the existing app owner. To go directly to
-the human astrocyte slide, run:
-
-```powershell
-.\Start-AstroSegPilot.ps1 -OpenPath '/stacks/0d9141d0-4fe0-428d-8429-902f137ab1d7/cascade'
-```
-
-The slide is also listed under **Lab SVS pilot**. The available real slide is a
-single plane. The synthetic software test projects
-let you try the focal plane slider, cross-plane editing, snapshots, and dataset
-export. Their labels are software test fixtures. For actual training, prepare
-reviewed snapshots from independent donors, verify the acquisition metadata,
-and select the resulting dataset on the Jobs page.
+The slide listed under **Lab SVS pilot** is a single plane. Synthetic software
+test projects let you try the focal plane slider, cross-plane editing,
+snapshots, and dataset export. Their labels are software test fixtures. For
+actual training, prepare reviewed snapshots from independent donors, verify the
+acquisition metadata, and select the resulting dataset on the Jobs page.
 
 ## Add your lab colleague
 

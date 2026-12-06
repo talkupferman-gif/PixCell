@@ -1,26 +1,39 @@
-# Run the pilot and publish releases
+# Run the app and publish releases
 
-How the live cluster app runs, who can use it, and how to publish a new code
+**Who this is for:** lab admins who manage users, staging, and go-live on the
+ELSC cluster.
+
+How the live app runs, who can use it, and how people pick up a new code
 release. To open the app from Windows, prefer
 [open-app-with-pixcell-launcher.md](open-app-with-pixcell-launcher.md). To sync
 source before a release, see
 [edit-and-sync-source-on-cluster.md](edit-and-sync-source-on-cluster.md).
 
-The active release is linked at
-`/ems/elsc-labs/habib-n/tal.kupferman/Project_Annotation_Platform/current`.
-The pilot database, annotation files, models and private configuration live under
-`runtimes/live` in the same project. A single CPU Slurm allocation serves the browser
-app, API and collaboration socket on the same origin.
+Managed staging, verification, activation, and stack history are documented in
+[cluster-release-and-stack-history.md](cluster-release-and-stack-history.md).
+
+## Overview
+
+| Path | Role |
+|---|---|
+| `…/Project_Annotation_Platform/current` | Symlink to the live code under `versions/` |
+| `…/runtimes/live/` | Database, config, uploads, leases, service logs |
+| `…/models/` | Detector / model weights (`detector_model_root`) |
+
+A single CPU Slurm allocation serves the browser app, API, and collaboration
+socket on the same origin (port **18780** by default).
 
 The slide listed under **Lab SVS pilot** is a single plane. Synthetic software
 test projects let you try the focal plane slider, cross-plane editing,
 snapshots, and dataset export. Their labels are software test fixtures. For
-actual training, prepare reviewed snapshots from independent donors, verify the
-acquisition metadata, and select the resulting dataset on the Jobs page.
+real training, prepare reviewed snapshots from independent donors, verify
+acquisition metadata, and select the dataset on the Jobs page.
 
-## Add your lab colleague
+## Members and roles
 
-Sign in to the cluster using an interactive SSH terminal, then run:
+### Add a colleague
+
+Sign in to the cluster with an interactive SSH session:
 
 ```bash
 cd /ems/elsc-labs/habib-n/tal.kupferman/Project_Annotation_Platform
@@ -28,28 +41,31 @@ export ANNOTATOR_CONFIG="$PWD/runtimes/live/config.yaml"
 current/venv/bin/python current/platform/scripts/add_pilot_member.py lab-user --project "Lab SVS pilot"
 ```
 
-Use their app username in place of `lab-user`. The command prompts for the
-initial password and grants editor access to the specified project. Repeat
-`--project` to grant access to other projects. They can tunnel through their own
-login-server account to the same running compute node:
+Replace `lab-user` with their app username. The command prompts for an initial
+password and grants editor access. Repeat `--project` for more projects. Pass
+`--role admin` for project-admin powers.
+
+Normal users should open the app with **PixCell.exe**. Manual tunnel (fallback
+only):
 
 ```bash
 ssh -N -L 127.0.0.1:18780:COMPUTE_NODE:18780 YOUR_CLUSTER_LOGIN
 ```
 
-The cluster owner can find `COMPUTE_NODE` with
-`squeue -j "$(cat runtimes/live/service.job)" -o "%i %T %N"` from the project directory.
+Find `COMPUTE_NODE` with:
 
-## Roles and administrators
+```bash
+squeue -j "$(cat runtimes/live/service.job)" -o "%i %T %N"
+```
 
-Editors annotate: boxes, masks, completing tiles and cells, grades and proposal
-review. Project owners and admins can also change project settings, add stacks,
-import cell folders, freeze datasets, and start or cancel training, prediction
-and detector jobs. Pass `--role admin` to `add_pilot_member.py` to grant this.
+### Roles
 
-Site administrators manage every project, and they alone can browse cluster
-folders, create projects and create accounts. The bootstrap `admin` account is
-always one. Add the others to `runtimes/live/config.yaml`, using their app usernames:
+- **Editors** — boxes, masks, completing tiles and cells, grades, proposal review.
+- **Project owners / admins** — also project settings, stacks, cell-folder import,
+  freeze datasets, start/cancel training, prediction, and detector jobs.
+- **Site administrators** — every project; browse cluster folders; create
+  projects and accounts. The bootstrap `admin` account is always one. Add others
+  in `runtimes/live/config.yaml`:
 
 ```yaml
 auth:
@@ -59,52 +75,52 @@ auth:
 They receive the admin role in every project when the service starts, when a
 project is created, and when `add_pilot_member.py` runs.
 
-The service refuses to start while `app.secret_key` or the first-run
-`auth.bootstrap_admin_password` is still `change-me`. For a throwaway local test
-only, set `ANNOTATOR_ALLOW_INSECURE_DEFAULTS=1`.
+The service refuses to start while `app.secret_key` or
+`auth.bootstrap_admin_password` is still `change-me`. For a throwaway **local**
+test only, set `ANNOTATOR_ALLOW_INSECURE_DEFAULTS=1`.
+
+## Day-to-day node
+
+Prefer PixCell.exe: it reuses the running CPU allocation or submits a new one,
+opens the tunnel, and manages leases. Closing the last launcher stops the node;
+annotation data stays under `runtimes/live/`.
+
+Service log: `runtimes/live/service-JOB_ID.log`. Export jobs use `elscn.q`;
+training and prediction use an A100 on `gpu.q`. Check the Jobs page and Slurm
+accounting for status.
 
 ## Releasing a new version
 
 Each release lives in `versions/NAME` and `current` points to the live release.
-To prepare a candidate, verify it on Slurm, and queue its activation, follow
-[Cluster release and stack history operations](cluster-release-and-stack-history.md).
-
-### How people pick up a new version (PixCell.exe)
-
-Everyone who has the app open at the same time shares one node, so they all run
-the same release. Each running `PixCell.exe` keeps a small lease file in
-`runtimes/live/clients/` (touched every two minutes); a lease counts as "open" for 30
-minutes after its last touch.
-
-- A click while someone else has the app open joins the running node, whatever
-  `current` points to. Reconnects after a network drop or sleep never replace a node.
-- A click when nobody else has the app open stops the running node and starts a
-  new one from `current`, so a newly linked release is picked up by the next
-  click. The same happens when the last person closes the app.
-- A node is stopped by writing its job id into `runtimes/live/stop-requested`. The
-  watchdog in `serve_pilot.sh` (checked every 10 seconds) sees it and stops the
-  server, so the job ends even when the person who clicked is not the job owner.
-  A node started from a release that predates the watchdog ignores the flag; the
-  launcher then tries `scancel`, and after about 2.5 minutes joins the old node
-  with a warning.
-- The queued successor job runs the same release as the running node and ends
-  immediately if nobody has the app open when it starts, so a handover at the
-  time limit never switches versions under people who are working.
-
 A staged release becomes current when the old service has stopped and a new
 live session starts. The backend and frontend use the same release for the
-lifetime of the service allocation.
+lifetime of that service allocation.
 
-## Pilot operation
+To prepare a candidate, verify it on Slurm, queue activation, and work with
+stack history, follow
+[Cluster release and stack history operations](cluster-release-and-stack-history.md).
 
-The launcher reuses the CPU allocation or submits a new eight-hour one
-when it has ended. If the previous SSH tunnel still holds the local port after a
-node change, launch with a different port, such as `-Port 18781`. The node accepts
-connections from localhost and the lab SSH gateway. Closing the browser or
-tunnel leaves the annotation data on the cluster.
+## How people pick up a new version
 
-Check the Jobs page for export and model job results. Export uses `elscn.q`,
-and training and prediction use an A100 on `gpu.q`. Slurm accounting and worker
-logs provide job status and errors. The pilot service log is
-`runtimes/live/service-JOB_ID.log`. This deployment uses an SSH tunnel during testing.
-A shared browser URL needs the lab's HTTPS proxy and an approved service host.
+Everyone with the app open shares one node, so they all run the same release.
+Each `PixCell.exe` keeps a lease in `runtimes/live/clients/` (touched every two
+minutes); a lease counts as open for 30 minutes after its last touch.
+
+- Click while someone else is open → join their node (whatever `current` was when
+  that node started). Reconnects never replace a node.
+- Click when nobody else is open → stop the old node and start from `current`.
+  Same when the last person closes.
+- Stop uses `runtimes/live/stop-requested`; `serve_pilot.sh` watchdog (every
+  10 s) shuts the server down even if the clicker does not own the Slurm job.
+  Releases must include that watchdog script, or remote stop will not work.
+- The queued successor runs the **same** release as the running node and exits
+  if nobody is open when it starts, so a time-limit handover does not switch
+  versions under people who are working.
+
+After activation, tell people to close and reopen PixCell so a cold start picks
+up the new `current`.
+
+## HTTPS note
+
+This deployment uses an SSH tunnel for access. A shared browser URL needs the
+lab’s HTTPS proxy and an approved service host.

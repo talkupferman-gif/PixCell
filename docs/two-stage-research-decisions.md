@@ -1,6 +1,13 @@
-# Two-stage AstroSeg: research and decisions
+# Two-stage research decisions
 
-Researched 12 November 2026. This is the basis for the new local `astroseg.cascade` implementation. The implementation is a trainable research baseline, not a pretrained or biologically validated model.
+**Who this is for:** readers who need the *why* behind the cascade design.
+
+Researched 12 November 2026. This document is the basis for `astroseg.cascade`
+in this monorepo (`astroseg/src/astroseg/cascade/`). The implementation is a
+trainable research baseline, not a pretrained or biologically validated model.
+
+How to run it locally: [two-stage-local-annotation-app.md](two-stage-local-annotation-app.md).
+Checks: [two-stage-validation-record.md](two-stage-validation-record.md).
 
 ## Agreed behavior
 

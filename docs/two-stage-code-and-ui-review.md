@@ -1,6 +1,12 @@
-# Local review and performance improvements
+# Two-stage code and UI review
 
-Reviewed on 13 November 2026. All changes are local to AstroSeg and its browser annotation platform; no cluster deployment or retraining on biological images was performed.
+**Who this is for:** people who want the measured local performance and UI
+changes from the November 2026 cascade work.
+
+Reviewed on 13 November 2026. Changes were local to `astroseg` and the browser
+platform in this tree; no cluster deployment or retraining on biological images
+was performed. How to run locally:
+[two-stage-local-annotation-app.md](two-stage-local-annotation-app.md).
 
 ## Runtime
 
@@ -12,7 +18,7 @@ Reviewed on 13 November 2026. All changes are local to AstroSeg and its browser 
 | Unchanged mask downloads across two collaboration polls | Previously reloaded | Zero | Verified in a browser after the mask loaded. |
 | Database queries for viewport cell/mask lookup | One cell query plus one mask query per cell | One joined query | Plane and viewport bounds are filtered in the database. |
 
-The export fixture contains 24 compressed prediction fragments at 192×192 pixels over three planes, producing 720 sparse chunks. Timing includes fusion and writing output files on this Windows computer. The reports are in `runs/cascade_benchmark/{before,after}/timing.json`; `scripts/benchmark_cascade.py` reproduces the fixture. This does not measure whole-slide SVS I/O, GPU inference, network storage, or total training time.
+The export fixture contains 24 compressed prediction fragments at 192×192 pixels over three planes, producing 720 sparse chunks. Timing includes fusion and writing output files on this Windows computer. Historical timing reports were written under a local `runs/cascade_benchmark/` tree during that review. This does not measure whole-slide SVS I/O, GPU inference, network storage, or total training time.
 
 Prediction arrays are decompressed once per cache entry, using a 64 MiB LRU cache scoped to an export/reconciliation operation. This budget bounds retained cache arrays, not total process memory. Larger individual fragments can be processed without retention. No full-slide array is introduced.
 

@@ -1,0 +1,64 @@
+---
+name: pixcell-qa-review
+description: Independently reviews git diffs and runs PixCell test suites and six-folder verification checks, returning a strict PASS or BLOCK verdict before any commit, push, or promotion. Use before committing, pushing to GitHub main, or promoting to cluster main/.
+disable-model-invocation: true
+---
+
+# PixCell QA & Code Reviewer (`pixcell-qa-review`)
+
+## Purpose & Scope
+
+- **Owns:**
+  - `platform/tests/`, `astroseg/tests/`, `tools/lif_conversion/tests/` (review & execution)
+  - `platform/scripts/verify_six_folders.py` (staging verification)
+  - `platform/scripts/e2e_server.py` (end-to-end test server)
+  - Pre-commit and pre-promote `git diff` review
+  - Future GitHub Actions CI workflows (`.github/workflows/`)
+
+## Out of Scope / Strict Independence
+
+- **Strictly read-only reviewer:** Never edit production code or silently patch bugs during a review. Report exact `file:line` findings and hand fixes back to the owning specialist skill via `pixcell-lead`.
+
+## Non-Negotiable Invariants
+
+1. **Diff-focused review:** Inspect the actual `git diff` and `git status` rather than scanning unrelated files.
+2. **Strict verdict gate:** Always return a structured verdict using [verdict.template.md](verdict.template.md): `PASS`, `PASS WITH WARNINGS`, or `BLOCK`. Any **Critical** finding MUST produce `BLOCK` and prevent push or promotion even if the feature appears to work.
+3. **PixCell failure-mode audit (check on every diff):**
+   - Skill-boundary violations (did a specialist edit files outside its `AGENTS.md` ownership?)
+   - Blocking synchronous DB/disk/export work inside FastAPI `async def` routes
+   - Lazy-loading regressions (opening a stack reading `boxes_json`, slide pixels, or `data/working/`)
+   - Stray `sbatch` logs (missing `-o` into `data/runtime/`, `data/artifacts/jobs/`, or `train/`)
+   - Hardcoded personal SSH usernames, passwords, tokens, or private key paths
+   - Legacy path regressions (`runtimes/live` or `/.pilot`)
+   - Unintended binary bloat, DB files, or cache junk staged for commit
+4. **Two-tier test requirement:**
+   - **Normal edits:** Run targeted `pytest` suites covering every touched subsystem.
+   - **Before promoting to cluster `main/`:** Run the full test suite (`platform/tests/`, `astroseg/tests/`, `launcher/tests/`, `tools/lif_conversion/tests/`) AND run `platform/scripts/verify_six_folders.py` on **`development/staging/`** (never on live `data/`).
+
+## Workflow Checklist
+
+- [ ] Inspect `git status` and `git diff`.
+- [ ] Run the PixCell failure-mode audit checklist above.
+- [ ] Execute targeted (or full pre-promote) test commands and record exact results.
+- [ ] Emit the verdict using [verdict.template.md](verdict.template.md).
+
+## Mandatory Verification Commands
+
+Targeted (normal edits):
+```bash
+pytest <touched-test-files>
+```
+
+Full pre-promote suite:
+```bash
+pytest platform/tests/ astroseg/tests/ launcher/tests/ tools/lif_conversion/tests/
+```
+
+Plus staging check on cluster before promotion:
+```bash
+ANNOTATOR_CONFIG=<ROOT>/development/staging/config.yaml <ROOT>/current/venv/bin/python <ROOT>/development/platform/scripts/verify_six_folders.py
+```
+
+## Hard Stops
+
+Block any `git push origin main`, live `data/` write, or `promote_to_main.py` execution whenever the verdict is `BLOCK`.

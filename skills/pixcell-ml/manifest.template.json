@@ -1,0 +1,24 @@
+{
+  "model_id": "2026-12-09_yolo11_astro-v1",
+  "stage": "stage1_detector",
+  "family": "yolo11",
+  "parent_checkpoint": "whole-cell-v1/yolo11m.pt",
+  "weights_file": "yolo11.pt",
+  "weights_sha256": "<64-char-hex-sha256>",
+  "frozen_dataset_snapshot_id": "<snapshot-id-in-data-longterm>",
+  "donor_split_verified": true,
+  "git_commit": "<7-to-40-char-git-sha>",
+  "training_run_dir": "train/2026-12-09_1430_yolo11-astro-v1",
+  "config_yaml": "config.yaml",
+  "created_at_utc": "2026-12-09T14:30:00Z",
+  "validation": {
+    "dataset_type": "synthetic | real-tissue",
+    "metrics": {
+      "precision": null,
+      "recall": null,
+      "dice": null,
+      "thin_process_recall": null
+    },
+    "notes": "Explicitly state whether metrics are synthetic software checks or held-out biological donor validation."
+  }
+}

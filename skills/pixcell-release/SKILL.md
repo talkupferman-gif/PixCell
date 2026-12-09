@@ -1,0 +1,66 @@
+---
+name: pixcell-release
+description: Orchestrates the PixCell GitHub-first release cycle, cluster development/ synchronization, staging verification, promotion to live main/ with versions/ snapshots, and rollback. Use when preparing, promoting, verifying, or rolling back a PixCell release.
+disable-model-invocation: true
+---
+
+# PixCell Release Engineer (`pixcell-release`)
+
+## Purpose & Scope
+
+- **Owns:**
+  - `platform/scripts/promote_to_main.py`
+  - `platform/scripts/release_control.py`
+  - `platform/scripts/verify_release_on_cluster.py`, `platform/scripts/verify_stage1_release.py`, `platform/scripts/open_stage1_staging.ps1`
+  - Cluster `development/` git sync with GitHub `origin/main`
+  - Cluster `versions/` snapshot hygiene (retain last **4** platform-only snapshots; prune oldest to `_trash/`)
+  - Release and rollback procedures documented in `LAYOUT.md`
+
+## Out of Scope / Handoffs
+
+- Implementing feature or bugfix code -> owning specialist (`pixcell-ml`, `pixcell-backend`, `pixcell-annotations`, `pixcell-images`).
+- Diff review & test suite execution -> `pixcell-qa-review`.
+- Live DB backups & data migrations -> `pixcell-data`.
+- Windows `PixCell.exe` builds -> `pixcell-launcher`.
+- Slurm / active-lease troubleshooting -> `pixcell-cluster`.
+
+## Non-Negotiable Invariants
+
+1. **GitHub-first source of truth:** Never edit live cluster `main/` directly. Every promoted change must be committed and pushed to GitHub `main` first, then pulled into cluster `development/` (`git pull --ff-only` once `development/` tracks `origin/main`).
+2. **Release label standard:** Use short, descriptive kebab-case labels (e.g., `tile-grid-update`, `yolo11-adapter`) producing `versions/<YYYY-MM-DD>_<label>/`.
+3. **Staging verification BEFORE promote (`verify_six_folders.py`):**
+   - Require built `platform/frontend/dist/index.html`.
+   - Require `PASS` (or user-accepted `PASS WITH WARNINGS`) from `pixcell-qa-review`.
+   - Run `platform/scripts/verify_six_folders.py` **only against `development/staging/`** (never against live `data/` — the script writes a test mask stroke and explicitly asserts `development/staging`).
+4. **Live verification AFTER promote (strictly read-only):**
+   - Confirm `/api/health` responds cleanly on the running pilot job.
+   - Run a read-only SQLite check confirming the project list loads from `data/annotator.db`.
+5. **Manifest & rollback integrity:** Target `versions/<YYYY-MM-DD>_<label>/release.json` contract records `git_commit`, `label`, timestamp, and checksums; verify checksums before restoring a snapshot on rollback. Retain 4 snapshots in `versions/` and move excess oldest snapshots to `_trash/`.
+6. **`astroseg/` change handling:** `versions/` snapshots contain `platform/` only. Whenever a release also modifies `astroseg/`, explicitly sync `development/astroseg/` -> `main/astroseg/`, log the `astroseg` git commit, and warn the user that `promote_to_main.py rollback` only reverts `platform/`.
+
+## Workflow Checklist
+
+- [ ] Confirm `pixcell-qa-review` passed on local changes and full test suite.
+- [ ] **Hard stop:** obtain explicit user approval before `git push origin main`.
+- [ ] Pull GitHub `main` into cluster `development/` and confirm `platform/frontend/dist/index.html` is built.
+- [ ] Run `verify_six_folders.py` against `development/staging/`.
+- [ ] Check active leases (`pixcell-cluster`) and wait for an idle window.
+- [ ] **Hard stop:** obtain explicit user approval before running `promote_to_main.py promote <label>` (or `rollback <snapshot>`).
+- [ ] Run read-only post-promote health + SQLite project-list check.
+
+## Mandatory Verification
+
+Before promote (on cluster staging):
+```bash
+ANNOTATOR_CONFIG=<ROOT>/development/staging/config.yaml <ROOT>/current/venv/bin/python <ROOT>/development/platform/scripts/verify_six_folders.py
+```
+
+After promote (read-only live check):
+- Verify `/api/health` on the pilot node and read-only `SELECT count(*) FROM projects` on `data/annotator.db`.
+
+## Hard Stops
+
+**ALWAYS stop and ask the user** before:
+- Running `git push origin main`
+- Writing to cluster `main/` (including syncing `astroseg/`)
+- Running `python3 main/platform/scripts/promote_to_main.py promote ...` or `rollback ...`

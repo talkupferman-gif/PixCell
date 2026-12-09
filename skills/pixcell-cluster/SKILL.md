@@ -37,14 +37,16 @@ disable-model-invocation: true
      - Worker / detector jobs -> `data/artifacts/jobs/<job_id>/`
      - Training runs -> `train/<YYYY-MM-DD>_HHMM_<label>/`
    - Never submit `sbatch` without `-o`, and never leave `slurm-*.out` files in project root, `main/`, or `models/`.
-4. **Group permissions (`habib-lab`):** Enforce group-writable permissions (`umask 002`; verify `drwxrws---` with `ls -ld`) on any file or folder created under `/ems/elsc-labs/habib-n/tal.kupferman/Project_Annotation_Platform` so lab members never lock each other out.
+4. **Group permissions (`habib-lab`):** Use `umask 007` (no world access) and enforce `habib-lab` group-writable + setgid permissions on every file or folder created or copied (`scp`) under `/ems/elsc-labs/habib-n/tal.kupferman/Project_Annotation_Platform`:
+   - Directories MUST be `drwxrws---` (`2770`); files MUST be `-rw-rw----` (`0660`, or `-rwxrwx---` for executables).
+   - After creating or copying files, run: `chgrp -R habib-lab <path> && chmod -R u+rwX,g+rwX,o-rwx <path> && find <path> -type d -exec chmod g+s {} +` and verify with `ls -ld`.
 5. **Active-user lease check:** Before stopping or restarting the pilot (`data/runtime/service.job`), ALWAYS check `data/runtime/clients/` leases and active Slurm worker jobs (`squeue`). Stop and ask the user if anyone is actively connected.
 6. **Mandatory SSH cleanup:** Always tear down every `ssh` and `ssh -N` tunnel you start and verify cleanup at the end of any cluster session.
 
 ## Workflow Checklist
 
 - [ ] Check active leases in `data/runtime/clients/` and `squeue` before touching the pilot.
-- [ ] Verify `umask 002` / `habib-lab` group-write permissions on any created files.
+- [ ] Verify `umask 007` and `habib-lab` permissions (`drwxrws---` on dirs, `-rw-rw----` on files, zero world access) on any created or copied files.
 - [ ] Confirm every `sbatch` command specifies partition, resources, time limit, and `-o` in the right log folder.
 - [ ] Run SSH cleanup verification at the end of cluster work.
 

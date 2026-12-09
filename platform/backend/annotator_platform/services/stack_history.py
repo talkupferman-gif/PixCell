@@ -81,9 +81,11 @@ def seed(db):
     if db.get_bind().dialect.name != "sqlite":
         return
     reserve(db)
-    for stack, in db.connection().exec_driver_sql("SELECT id FROM source_stacks").fetchall():
-        if not entries(db, stack, "save").first():
-            append(db, stack, "save", "", capture(db, stack))
+    for stack, in db.connection().exec_driver_sql(
+        "SELECT id FROM source_stacks s WHERE NOT EXISTS "
+        "(SELECT 1 FROM stack_history_entries h WHERE h.stack_id=s.id AND h.kind='save')"
+    ):
+        append(db, stack, "save", "", capture(db, stack))
     db.commit()
 
 

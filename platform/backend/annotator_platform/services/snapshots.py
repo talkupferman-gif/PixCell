@@ -34,8 +34,7 @@ def _create_snapshot(
 
     name = Path(name).name
     dest = (
-        settings.storage_root
-        / "snapshots"
+        settings.storage_path("snapshots")
         / stack_id
         / uuid.uuid4().hex[:16]
     )

@@ -20,6 +20,7 @@ type Tile = {
   height: number;
   complete: boolean;
   version: number;
+  box_count?: number;
   boxes: Box[];
   image_path?: string;
   plane_id: string;
@@ -36,6 +37,7 @@ export default function BoxTilesPage() {
   const [planeId, setPlaneId] = useState(search.get("plane") || "");
   const [tileSize, setTileSize] = useState(4096);
   const [overlap, setOverlap] = useState(512);
+  const [showResults, setShowResults] = useState(false);
   const [tiles, setTiles] = useState<Tile[]>([]);
   const [guidance, setGuidance] = useState("");
   const [activeId, setActiveId] = useState<string | null>(search.get("tileId"));
@@ -81,7 +83,7 @@ export default function BoxTilesPage() {
   async function loadTiles(nextPlane = planeId) {
     if (!stackId || !nextPlane || !settingsReady) return;
     const res = await api<{ tiles: Tile[]; guidance: string }>(
-      `/api/stacks/${stackId}/planes/${nextPlane}/detection-tiles?tile_size=${tileSize}&overlap=${overlap}`,
+      `/api/stacks/${stackId}/planes/${nextPlane}/detection-tiles?summary=true&tile_size=${tileSize}&overlap=${overlap}`,
     );
     setTiles(res.tiles);
     setGuidance(res.guidance || "");
@@ -147,7 +149,7 @@ export default function BoxTilesPage() {
   }, [tiles]);
 
   const completeCount = tiles.filter((t) => t.complete).length;
-  const startedCount = tiles.filter((t) => !t.complete && (t.boxes?.length ?? 0) > 0).length;
+  const startedCount = tiles.filter((t) => !t.complete && (t.boxes?.length ?? t.box_count ?? 0) > 0).length;
 
   // Saved boxes of the overlapping neighbour tiles, and the plane's runs (to name model boxes).
   useEffect(() => {
@@ -155,7 +157,7 @@ export default function BoxTilesPage() {
     let active = true;
     Promise.all([
       api<NeighborBox[]>(`/api/detection-tiles/${tile.id}/neighbor-boxes`),
-      api<PlaneRun[]>(`/api/stacks/${stackId}/planes/${tile.plane_id}/detector-runs`),
+      api<PlaneRun[]>(`/api/stacks/${stackId}/planes/${tile.plane_id}/detector-runs?names_only=true`),
     ])
       .then(([near, planeRuns]) => {
         if (!active) return;
@@ -546,7 +548,8 @@ export default function BoxTilesPage() {
         ))}
       </div>
 
-      {!isGuest() && planeId && (
+      {!isGuest() && planeId && <button onClick={() => setShowResults(v => !v)} aria-expanded={showResults}>Model results</button>}
+      {!isGuest() && planeId && showResults && (
         <ModelResults
           project={stack.project_id}
           stackId={stack.id}
@@ -571,7 +574,7 @@ export default function BoxTilesPage() {
                 if (!t) {
                   return <div key={`${col}-${row}`} className="tile-cell empty" />;
                 }
-                const nBoxes = t.boxes?.filter((b) => !b.deleted).length ?? 0;
+                const nBoxes = t.boxes?.filter((b) => !b.deleted).length ?? t.box_count ?? 0;
                 const state = t.complete ? "complete" : nBoxes > 0 ? "started" : "todo";
                 return (
                   <button

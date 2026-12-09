@@ -139,43 +139,27 @@ class SlideService:
         self, path: Path, info: SlideInfo, box: tuple[int, int, int, int],
         size: tuple[int, int],
     ) -> Image.Image:
-        """Generate a reusable low-resolution overview using bounded source reads."""
-        cache_key = f"{path}|overview"
-        with self._overview_lock:
-            encoded = self._get_tile(cache_key)
-            if encoded is None:
-                level = info.levels - 1
-                width, height = info.level_dimensions[level]
-                factor = min(1.0, 1024 / max(width, height))
-                out_width = max(1, round(width * factor))
-                out_height = max(1, round(height * factor))
-                overview = Image.new("RGB", (out_width, out_height))
-                for top in range(0, height, 1024):
-                    bottom = min(top + 1024, height)
-                    out_top = round(top * out_height / height)
-                    out_bottom = round(bottom * out_height / height)
-                    for left in range(0, width, 1024):
-                        right = min(left + 1024, width)
-                        out_left = round(left * out_width / width)
-                        out_right = round(right * out_width / width)
-                        if out_left == out_right or out_top == out_bottom:
-                            continue
-                        data = self.read_tile(path, level, left, top, right - left, bottom - top, "png")
-                        with Image.open(io.BytesIO(data)) as tile:
-                            reduced = tile.resize((out_right - out_left, out_bottom - out_top), Image.Resampling.LANCZOS)
-                            overview.paste(reduced, (out_left, out_top))
-                buffer = io.BytesIO()
-                overview.save(buffer, format="PNG")
-                encoded = buffer.getvalue()
-                self._put_tile(cache_key, encoded)
-        with Image.open(io.BytesIO(encoded)) as overview:
-            x0, y0, x1, y1 = box
-            bounds = (
-                x0 * overview.width / info.width, y0 * overview.height / info.height,
-                min(x1, info.width) * overview.width / info.width,
-                min(y1, info.height) * overview.height / info.height,
-            )
-            return overview.transform(size, Image.Transform.EXTENT, bounds, Image.Resampling.BILINEAR)
+        """Downsample only this requested rectangle, using bounded native reads."""
+        from math import ceil, floor
+        level = info.levels - 1
+        down = info.level_downsamples[level]
+        width, height = info.level_dimensions[level]
+        x, y, right, bottom = box
+        x, y = floor(x / down), floor(y / down)
+        right, bottom = min(width, ceil(right / down)), min(height, ceil(bottom / down))
+        output = Image.new("RGB", size)
+        for top in range(y, bottom, 1024):
+            end_y = min(top + 1024, bottom)
+            oy, ey = (round((v-y)*size[1]/(bottom-y)) for v in (top, end_y))
+            for left in range(x, right, 1024):
+                end_x = min(left + 1024, right)
+                ox, ex = (round((v-x)*size[0]/(right-x)) for v in (left, end_x))
+                if ox == ex or oy == ey:
+                    continue
+                raw = self.read_tile(path, level, left, top, end_x-left, end_y-top, "png")
+                with Image.open(io.BytesIO(raw)) as tile:
+                    output.paste(tile.resize((ex-ox, ey-oy), Image.Resampling.LANCZOS), (ox, oy))
+        return output
 
     def thumbnail(self, path: Path, max_size: int = 256) -> bytes:
         handle = self._open(path)

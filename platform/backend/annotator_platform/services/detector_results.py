@@ -118,7 +118,7 @@ def duplicate_mask(boxes: list[list[float]], existing: list[list[float]]) -> np.
 def index_path(job_id: str) -> Path:
     from annotator_platform.config import get_settings
 
-    return Path(get_settings().storage_root) / "detector-index" / f"{job_id}.sqlite"
+    return get_settings().storage_path("detector-index") / f"{job_id}.sqlite"
 
 
 def _signature(source: Path) -> str:
@@ -552,7 +552,7 @@ def delete_run(db, job, cfg, remove_boxes: bool, storage_root: Path) -> dict:
     index_path(job_id).unlink(missing_ok=True)
     for local in (Path(tempfile.gettempdir()) / "astroseg-detector-index").glob(f"{job_id}-*.sqlite"):
         local.unlink(missing_ok=True)
-    jobs = (Path(storage_root) / "jobs").resolve()
+    jobs = Path(storage_root).resolve()
     if workdir and workdir.name == job_id and workdir.resolve().parent == jobs:
         shutil.rmtree(workdir, ignore_errors=True)
         result["files_removed"] = not workdir.exists()

@@ -9,7 +9,7 @@ from annotator_platform.config import get_settings
 
 
 def _directory():
-    return get_settings().storage_root / "ssh-login"
+    return get_settings().storage_path("ssh-login")
 
 
 def _path(code):
@@ -18,7 +18,8 @@ def _path(code):
 
 def issue(user_id):
     directory = _directory()
-    directory.mkdir(mode=0o700, exist_ok=True)
+    shared = get_settings().storage.six_folder_layout
+    directory.mkdir(mode=0o770 if shared else 0o700, parents=True, exist_ok=True)
     now = time.time()
     for item in directory.iterdir():
         if item.is_file():
@@ -30,6 +31,9 @@ def issue(user_id):
     code = secrets.token_urlsafe(32)
     with _path(code).open("x", encoding="ascii") as grant:
         grant.write(user_id)
+        if shared:
+            import os
+            os.fchmod(grant.fileno(), 0o640)
     return code
 
 

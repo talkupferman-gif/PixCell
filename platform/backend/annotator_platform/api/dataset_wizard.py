@@ -225,7 +225,7 @@ def guided(
         raise HTTPException(
             422, "Independent training and validation donors are required"
         )
-    folder = get_settings().storage_root / "dataset_requests" / uuid.uuid4().hex
+    folder = get_settings().storage_path("dataset_requests") / uuid.uuid4().hex
     folder.mkdir(parents=True)
     items = []
     for index, (selection, snapshot, manifest) in enumerate(requests):

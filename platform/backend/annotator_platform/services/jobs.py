@@ -42,7 +42,10 @@ def create_and_submit_job(
     db.commit()
     db.refresh(job)
 
-    workdir = settings.storage_root / "jobs" / job.id
+    parent = settings.storage_path("jobs")
+    if settings.storage.six_folder_layout and kind == "train" and config.get("action") != "register":
+        parent = settings.storage_root.parent / "train"
+    workdir = parent / job.id
     workdir.mkdir(parents=True, exist_ok=True)
     (workdir / "config.json").write_text(json.dumps(config, indent=2), encoding="utf-8")
 
@@ -89,15 +92,29 @@ def _refresh_job_status(db: Session, job: Job) -> Job:
             existing = json.loads(job.config_json)
             if not existing.get("_result_registered"):
                 if result["kind"] == "train":
+                    checkpoint = Path(result["checkpoint"]).resolve()
+                    metrics = dict(result.get("metrics") or {})
+                    settings = get_settings()
+                    if settings.storage.six_folder_layout and checkpoint.is_relative_to(workdir.resolve()):
+                        import shutil
+                        import os
+                        model_dir = Path(settings.astroseg.detector_model_root) / "published" / job.id
+                        model_dir.mkdir(parents=True, exist_ok=True)
+                        published = model_dir / checkpoint.name
+                        temp = model_dir / (checkpoint.name + ".tmp")
+                        shutil.copy2(checkpoint, temp)
+                        os.replace(temp, published)
+                        metrics["validation_path"] = str(checkpoint.parent)
+                        checkpoint = published
                     register_model(
                         db,
                         name=result["name"],
-                        checkpoint_path=result["checkpoint"],
+                        checkpoint_path=str(checkpoint),
                         project_id=job.project_id,
                         snapshot_id=result.get("snapshot_id"),
                         architecture=result["architecture"],
                         parent_model_id=result.get("parent_model_id"),
-                        metrics=result.get("metrics"),
+                        metrics=metrics,
                     )
                 elif result["kind"] == "predict":
                     attach_suggestions(

@@ -156,6 +156,11 @@ def test_plane_runs_lists_the_saved_run(world):
     assert [(r["id"], r["status"], r["total"], r["family"]) for r in rows] == [
         (world.job, "completed", 2, "yolo11")
     ]
+    menu = world.client.get(
+        f"/api/stacks/{world.stack}/planes/{world.plane}/detector-runs?names_only=true",
+        headers=world.headers,
+    ).json()
+    assert menu == [{key: rows[0][key] for key in ("id", "name", "status", "scope", "created_at")}]
 
 
 def test_summary_counts_pending_by_owner_tile(world):

@@ -43,7 +43,7 @@ def run(family):
                              split=["train","val"][index],slide=slide,boxes=labels))
     payload=json.dumps(snapshot,sort_keys=True).encode()
     dataset=hashlib.sha256(payload).hexdigest()
-    folder=settings.storage_root / "simple_datasets" / project / "reviewed_tiles"
+    folder=settings.storage_path("simple_datasets") / project / "reviewed_tiles"
     folder.mkdir(parents=True,exist_ok=True)
     (folder/(dataset+".json")).write_bytes(payload)
     base=f"/projects/{project}"

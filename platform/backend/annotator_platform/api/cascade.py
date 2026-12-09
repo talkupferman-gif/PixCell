@@ -432,7 +432,7 @@ def freeze(
     if len(set(body.stack_ids)) != len(body.stack_ids):
         raise HTTPException(422, "Duplicate stack")
     root = (
-        get_settings().storage_root / "cascade_datasets" / project_id / uuid.uuid4().hex
+        get_settings().storage_path("cascade_datasets") / project_id / uuid.uuid4().hex
     )
     root.mkdir(parents=True)
     entries = []
@@ -455,7 +455,7 @@ def freeze(
 
 @router.get("/projects/{project_id}/cascade/datasets")
 def datasets(project_id: str):
-    root = get_settings().storage_root / "cascade_datasets" / project_id
+    root = get_settings().storage_path("cascade_datasets") / project_id
     return [
         dict(id=p.parent.name, **json.loads(p.read_text()))
         for p in root.glob("*/dataset.json")
@@ -492,8 +492,7 @@ def submit(
         if len(did) != 32 or any(c not in "0123456789abcdef" for c in did):
             raise HTTPException(422, "Select a frozen dataset")
         dataset = (
-            settings.storage_root
-            / "cascade_datasets"
+            settings.storage_path("cascade_datasets")
             / project_id
             / did
             / "dataset.json"
@@ -510,7 +509,7 @@ def submit(
         stack = membership(db, body.stack_id, user)
         if stack.project_id != project_id:
             raise HTTPException(422, "Stack/project mismatch")
-        root = settings.storage_root / "cascade_inputs" / uuid.uuid4().hex
+        root = settings.storage_path("cascade_inputs") / uuid.uuid4().hex
         with stack_lock(stack.id):
             export_stack(db, stack, root)
         config.update(

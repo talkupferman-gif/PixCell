@@ -86,7 +86,7 @@ def branch_trace_mask(
 def mask_storage_path(
     stack_id: str, cell_id: str, plane_id: str, kind: str = "mask"
 ) -> Path:
-    root = get_settings().storage_root / "masks" / stack_id / cell_id
+    root = get_settings().storage_path("masks") / stack_id / cell_id
     import uuid
 
     # Plane identity is in the database; repeating UUIDs in filenames can exceed

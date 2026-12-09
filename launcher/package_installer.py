@@ -36,6 +36,11 @@ def main():
                             raise ValueError("The installer shortcut template has changed.")
                         installer = installer.replace(anchor, anchor + "\n" + shortcut, 1)
                     body = installer.encode("utf-8")
+                if entry.filename == "Install-PixCell.ps1" and "preview" not in args.build:
+                    import re
+                    installer = body.decode("utf-8")
+                    installer = re.sub(r"(?ms)^        \$preview = .*?^        \$preview\.Save\(\)\r?\n", "", installer)
+                    body = installer.encode("utf-8")
                 output.writestr(entry.filename, body)
         output.write(args.executable, "PixCell.exe")
         output.writestr("BUILD.txt", args.build + "\n")

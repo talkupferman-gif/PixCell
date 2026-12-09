@@ -7,7 +7,7 @@ def stack_lock(stack_id):
     import os
     import hashlib
 
-    folder = get_settings().storage_root / "locks"
+    folder = get_settings().storage_path("locks")
     folder.mkdir(parents=True, exist_ok=True)
     with (folder / (hashlib.sha256(stack_id.encode()).hexdigest() + ".lock")).open(
         "a+b"

@@ -9,7 +9,11 @@
 set -euo pipefail
 umask 007
 export PIXCELL_RELEASE_ROOT="$1"
-export ANNOTATOR_CONFIG="$2/config.yaml"
+if [[ -f "$2/config.yaml" ]]; then
+    export ANNOTATOR_CONFIG="$2/config.yaml"
+else
+    export ANNOTATOR_CONFIG="${ANNOTATOR_CONFIG:-$2/../config.yaml}"
+fi
 export OMP_NUM_THREADS=2 MKL_NUM_THREADS=2
 state="$2"
 mode="${3:-}"
@@ -49,26 +53,6 @@ server=$!
 stopped_by_request=0
 stop_server() { kill -TERM "$server" 2>/dev/null || true; }
 trap stop_server TERM INT
-
-project=$(cd "$1/../.." && pwd -P)
-controller="$state/release-control.py"
-if [[ "$state" == "$project/runtimes/live" && -f "$controller" ]]; then
-    ready=0
-    for ((attempt=0; attempt<60; attempt++)); do
-        if curl -fsS --max-time 2 "http://127.0.0.1:$port/api/health" | python3 -c 'import json,sys; sys.exit(json.load(sys.stdin).get("release") != sys.argv[1])' "$(basename "$1")" 2>/dev/null; then
-            ready=1
-            break
-        fi
-        kill -0 "$server" 2>/dev/null || break
-        sleep 1
-    done
-    if (( ! ready )); then
-        stop_server
-        wait "$server" || true
-        exit 1
-    fi
-    ( flock -x 9; python3 "$controller" "$project" healthy "$(basename "$1")" ) 9>"$state/service.lock"
-fi
 
 while kill -0 "$server" 2>/dev/null; do
     if [[ -n ${SLURM_JOB_ID:-} && -s "$state/stop-requested" ]]; then

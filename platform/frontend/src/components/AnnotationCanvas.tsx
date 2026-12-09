@@ -146,6 +146,9 @@ export default function AnnotationCanvas(props: Props) {
             width: props.width,
             height: props.height,
             tileSize: 512,
+            minLevel: props.quickBoxes && props.region ? Math.max(0,
+              Math.ceil(Math.log2(Math.max(props.width, props.height))) -
+              Math.max(0, Math.ceil(Math.log2(Math.max(props.region.width, props.region.height) / 512)))) : 0,
             maxLevel: Math.ceil(Math.log2(Math.max(props.width, props.height))),
             getTileUrl: (level: number, x: number, y: number) => {
               return `/api/planes/${props.planeId}/pyramid/${level}/${x}/${y}`;

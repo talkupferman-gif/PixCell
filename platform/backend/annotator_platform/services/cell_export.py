@@ -211,10 +211,10 @@ def _write_cell_folder(
     if preserve_masks:
         old_origin = (old_meta.get("origins") or {}).get("000") or old_meta.get("origin_xy")
         for key in list(plane_files.keys()):
-            mask_file = mask_dir / f"{key}.png"
-            if not mask_file.is_file() or not old_origin:
+            previous_mask = mask_file(folder, old_meta, key)
+            if not previous_mask.is_file() or not old_origin:
                 continue
-            with Image.open(mask_file) as old_mask:
+            with Image.open(previous_mask) as old_mask:
                 remapped = remap_mask_from_centered_crop(
                     old_mask,
                     old_origin=list(old_origin),
@@ -224,7 +224,7 @@ def _write_cell_folder(
                     content_wh=content_wh,
                     scale=scale,
                 )
-            remapped.save(mask_file)
+            remapped.save(previous_mask)
 
     meta = {
         "format": "astroseg-cell-set",
@@ -240,11 +240,50 @@ def _write_cell_folder(
         "content_wh": content_wh,
         "scale": scale,
         "planes": plane_files,
+        "current_mask": old_meta.get("current_mask", {}),
+        "mask_versions": old_meta.get("mask_versions", {}),
+        "mask_sequence": old_meta.get("mask_sequence", {}),
         "source": source,
         "label": label,
     }
     meta_path.write_text(json.dumps(meta, indent=2), encoding="utf-8")
     return meta
+
+
+def mask_file(folder: Path, meta: dict, plane: str) -> Path:
+    current = meta.get("current_mask", {}).get(plane)
+    if current:
+        if Path(current).name != current:
+            raise ValueError("Invalid mask filename")
+        return folder / "masks" / plane / current
+    return folder / "mask" / f"{plane}.png"
+
+
+def store_mask(folder: Path, meta: dict, key: str, data: bytes):
+    import os
+    directory = folder / "masks" / key
+    directory.mkdir(parents=True, exist_ok=True)
+    versions = meta.setdefault("mask_versions", {}).setdefault(key, [])
+    old = mask_file(folder, meta, key)
+    if not versions and old.is_file():
+        from shutil import copy2
+        copy2(old, directory / "v001.png")
+        versions.append("v001.png")
+    sequence = meta.setdefault("mask_sequence", {})
+    sequence[key] = int(sequence.get(key, len(versions))) + 1
+    name = f"v{sequence[key]:03d}.png" if data else None
+    if name:
+        (directory / name).write_bytes(data)
+    versions.append(name)
+    while len(versions) > 3:
+        expired = versions.pop(0)
+        if expired:
+            (directory / expired).unlink(missing_ok=True)
+    meta.setdefault("current_mask", {})[key] = name
+    (folder / "mask" / f"{key}.png").unlink(missing_ok=True)
+    temp = folder / f".meta-{uuid.uuid4().hex}.json"
+    temp.write_text(json.dumps(meta, indent=2), encoding="utf-8")
+    os.replace(temp, folder / "meta.json")
 
 
 def export_tile_boxes_to_cell_sets(
@@ -266,7 +305,11 @@ def export_tile_boxes_to_cell_sets(
         raise ValueError("Center plane unavailable")
     neighbor_prev, neighbor_next = _neighbor_planes(planes, center)
 
-    root = settings.storage_root / "cell_sets" / stack.project_id
+    root = settings.storage_path("cell_sets") / stack.project_id
+    if settings.storage.six_folder_layout:
+        root = root / "stacks" / stack.id / "tiles" / tile.id / "stage2"
+    existing = {json.loads(row.meta_json or "{}").get("source", {}).get("box_id"): row
+                for row in db.scalars(select(CellSet).where(CellSet.source_tile_id == tile.id))}
     root.mkdir(parents=True, exist_ok=True)
     created: list[CellSet] = []
 
@@ -277,7 +320,11 @@ def export_tile_boxes_to_cell_sets(
         if x1 <= x0 or y1 <= y0:
             continue
         cell_id = box.get("id") or uuid.uuid4().hex
-        folder = root / f"{tile.id[:8]}_{uuid.uuid4().hex[:12]}"
+        if cell_id in existing:
+            continue
+        row_id = str(uuid.uuid4())
+        folder = (settings.storage_path("cell-history") / row_id / uuid.uuid4().hex
+                  if settings.storage.six_folder_layout else root / row_id)
         label = f"tile {tile.col},{tile.row} box"
         meta = _write_cell_folder(
             folder,
@@ -297,6 +344,7 @@ def export_tile_boxes_to_cell_sets(
             preserve_masks=False,
         )
         row = CellSet(
+            id=row_id,
             project_id=stack.project_id,
             path=str(folder),
             source="export",
@@ -323,10 +371,10 @@ def fork_cell_folder(cell, *, recropping=False):
     import shutil
     import uuid
 
-    if not cell.source_stack_id:
+    if not cell.source_stack_id and not get_settings().storage.six_folder_layout:
         return
     source = Path(cell.path)
-    parent = get_settings().storage_root / "cell-history" / cell.id
+    parent = get_settings().storage_path("cell-history") / cell.id
     parent.mkdir(parents=True, exist_ok=True)
     destination = parent / uuid.uuid4().hex
 
@@ -479,6 +527,7 @@ def validate_imported_cell_folder(folder: Path) -> dict[str, Any]:
         "content_wh": [w, h],
         "scale": 1.0,
         "planes": plane_files,
+        "current_mask": {},
         "source": {"import_path": str(folder)},
     }
     (folder / "meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")

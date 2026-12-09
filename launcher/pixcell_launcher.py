@@ -256,7 +256,7 @@ def build_app_url(port, code, open_path):
 REMOTE_PRELUDE = r"""
 set -u
 umask 007
-STATE="$PROJECT/runtimes/live"
+STATE="$PROJECT/data/runtime"
 CLIENTS="$STATE/clients"
 resolve_time() {
     if [ "$JOB_TIME" != "auto" ]; then printf '%s' "$JOB_TIME"; return; fi
@@ -452,7 +452,7 @@ if [ -n "$cur_info" ]; then
         "$PROJECT"/versions/*/platform/scripts/serve_pilot.sh) REL=${cmd%/platform/scripts/serve_pilot.sh} ;;
     esac
 fi
-ANNOTATOR_CONFIG="$STATE/config.yaml" "$REL/venv/bin/python" \
+ANNOTATOR_CONFIG="$PROJECT/data/config.yaml" "$REL/venv/bin/python" \
     "$REL/platform/scripts/issue_pilot_login.py"
 """
 
@@ -715,7 +715,7 @@ class Supervisor(threading.Thread):
         if len(self.submit_times) > 3:
             raise Fatal(
                 "The cluster node keeps ending right after it is requested. "
-                "Check the newest runtimes/live/service-JOBID.log on the cluster.")
+                "Check the newest data/runtime/service-JOBID.log on the cluster.")
 
     def describe(self, job, status):
         parts = [f"Node {job.node} (job {job.job_id})"]
@@ -1128,7 +1128,7 @@ def show_error(title, message):
         log.exception("Could not show error dialog")
 
 
-LAUNCHER_BUILD = "cluster-history-preview-20261206-healthfix"
+LAUNCHER_BUILD = "six-folders-20261206"
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Open PixCell on the cluster with one click.")

@@ -14,6 +14,8 @@ def main():
     os.umask(0o077)
     if "ANNOTATOR_CONFIG" not in os.environ:
         raise SystemExit("Set ANNOTATOR_CONFIG to the private pilot configuration.")
+    if get_settings().storage.six_folder_layout:
+        os.umask(0o007)
     session.init_db()
     with session.SessionLocal() as db:
         user = db.scalar(

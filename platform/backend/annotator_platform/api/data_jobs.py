@@ -41,7 +41,7 @@ class PseudoIn(BaseModel):
 
 def storage_file(value):
     path = Path(value).resolve()
-    if not path.is_relative_to(get_settings().storage_root) or not path.is_file():
+    if not get_settings().is_scientific_path(path) or not path.is_file():
         raise HTTPException(422, "File must exist in application storage")
     return str(path)
 

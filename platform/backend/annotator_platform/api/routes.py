@@ -382,14 +382,16 @@ def preview_svs(path: str, user: User = Depends(get_current_user)):
 def list_projects(
     db: Session = Depends(get_db), user: User = Depends(get_current_user)
 ):
-    projects = db.scalars(
-        select(Project)
+    stack_count = (select(func.count(SourceStack.id)).where(SourceStack.project_id == Project.id,
+                   SourceStack.id.not_in(select(StackTrash.stack_id))).scalar_subquery())
+    projects = db.execute(
+        select(Project, stack_count)
         .join(ProjectMember, ProjectMember.project_id == Project.id)
         .where(ProjectMember.user_id == user.id)
         .order_by(Project.updated_at.desc())
     ).all()
     out = []
-    for p in projects:
+    for p, count in projects:
         if user.username == GUEST_USERNAME and p.id != get_settings().auth.self_service_project_id:
             continue
         out.append(
@@ -402,7 +404,7 @@ def list_projects(
                 "specimen_id": p.specimen_id,
                 "stain": p.stain,
                 "updated_at": p.updated_at.isoformat(),
-                "stack_count": sum(not db.get(StackTrash, s.id) for s in p.stacks),
+                "stack_count": count,
             }
         )
     return out
@@ -441,7 +443,7 @@ def create_project(
     if files:
         thumb_bytes = get_slide_service().thumbnail(files[0])
         thumb_path = (
-            get_settings().storage_root / "tiles" / f"project_{project.id}_thumb.jpg"
+            get_settings().storage_path("tiles") / f"project_{project.id}_thumb.jpg"
         )
         thumb_path.write_bytes(thumb_bytes)
         project.thumbnail_path = str(thumb_path)
@@ -462,6 +464,9 @@ def get_project(
         raise HTTPException(404)
     from .stack_management import project_stack_state
     state = project_stack_state(db,p,user)
+    plane_counts = select(func.count(StackPlane.id)).where(StackPlane.stack_id == SourceStack.id).scalar_subquery()
+    region_counts = select(func.count(WorkRegion.id)).where(WorkRegion.stack_id == SourceStack.id).scalar_subquery()
+    stacks = db.execute(select(SourceStack, plane_counts, region_counts).where(SourceStack.project_id == p.id))
     return {
         **state,
         "id": p.id,
@@ -477,12 +482,12 @@ def get_project(
             {
                 "id": s.id,
                 "name": s.name,
-                "plane_count": len(s.planes),
-                "work_region_count": len(s.work_regions),
+                "plane_count": planes,
+                "work_region_count": regions,
                 "pixel_size_x_um": s.pixel_size_x_um,
                 "pixel_size_y_um": s.pixel_size_y_um,
             }
-            for s in p.stacks if s.id not in state["trash_ids"]
+            for s, planes, regions in stacks if s.id not in state["trash_ids"]
         ],
     }
 
@@ -760,10 +765,10 @@ def get_mask_file(
     settings = get_settings()
     p = Path(path).resolve()
     try:
-        p.relative_to(settings.storage_root)
+        p.relative_to(settings.storage_path("masks").parent)
     except ValueError as exc:
         raise HTTPException(403) from exc
-    relative = p.relative_to(settings.storage_root)
+    relative = p.relative_to(settings.storage_path("masks").parent)
     if (
         len(relative.parts) < 4
         or relative.parts[0] != "masks"
@@ -879,9 +884,7 @@ def train_job(
             "Prepare a donor-split AstroSeg dataset_json first; this endpoint does not manufacture a training dataset",
         )
     dataset = Path(body.dataset_json).resolve()
-    try:
-        dataset.relative_to(settings.storage_root)
-    except ValueError:
+    if not settings.is_scientific_path(dataset):
         raise HTTPException(403, "Dataset must be in application storage")
     if not dataset.is_file():
         raise HTTPException(422, "Dataset does not exist")
@@ -892,7 +895,7 @@ def train_job(
         if not body.unlabeled_dataset:
             raise HTTPException(422, "Choose an unlabeled training dataset")
         path = Path(body.unlabeled_dataset).resolve()
-        if not path.is_relative_to(settings.storage_root) or not path.is_file():
+        if not settings.is_scientific_path(path) or not path.is_file():
             raise HTTPException(422, "Unlabeled dataset must exist in storage")
     if body.init_from_model_id:
         parent = db.get(ModelRegistry, body.init_from_model_id)
@@ -937,9 +940,7 @@ def predict_job(
     if not body.manifest_json:
         raise HTTPException(422, "A reviewed AstroSeg manifest_json is required")
     manifest = Path(body.manifest_json).resolve()
-    try:
-        manifest.relative_to(settings.storage_root)
-    except ValueError:
+    if not settings.is_scientific_path(manifest):
         raise HTTPException(403, "Manifest must be in application storage")
     if not manifest.is_file():
         raise HTTPException(422, "Manifest does not exist")

@@ -81,7 +81,7 @@ def build_detector_dataset(
             raise ValueError("Tile does not belong to this project")
 
     settings = get_settings()
-    root = settings.storage_root / "simple_datasets" / project_id / f"det_{uuid.uuid4().hex}"
+    root = settings.storage_path("simple_datasets") / project_id / f"det_{uuid.uuid4().hex}"
     root.mkdir(parents=True)
 
     # Group tiles by stack so each stack gets one manifest with all its boxes.
@@ -224,7 +224,7 @@ def build_segmenter_dataset(
     depth = 1 if max_planes <= 1 else 3
 
     settings = get_settings()
-    root = settings.storage_root / "simple_datasets" / project_id / f"seg_{uuid.uuid4().hex}"
+    root = settings.storage_path("simple_datasets") / project_id / f"seg_{uuid.uuid4().hex}"
     root.mkdir(parents=True)
 
     stack_donors = {
@@ -280,7 +280,8 @@ def build_segmenter_dataset(
                     translation_xy=[0, 0],
                 )
             )
-            mask_src = folder / "mask" / f"{key}.png"
+            from .cell_export import mask_file
+            mask_src = mask_file(folder, meta, key)
             if mask_src.is_file():
                 shutil.copyfile(mask_src, out / "masks" / f"{key}.png")
 

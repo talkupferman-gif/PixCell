@@ -37,13 +37,10 @@ def init_db(*, reset: bool = False) -> None:
             f"secret in the configuration, or set {ALLOW_INSECURE_ENV}=1 for local testing."
         )
     settings.storage_root.mkdir(parents=True, exist_ok=True)
-    (settings.storage_root / "masks").mkdir(exist_ok=True)
-    (settings.storage_root / "snapshots").mkdir(exist_ok=True)
-    (settings.storage_root / "jobs").mkdir(exist_ok=True)
-    (settings.storage_root / "models").mkdir(exist_ok=True)
-    (settings.storage_root / "tiles").mkdir(exist_ok=True)
-    (settings.storage_root / "cell_sets").mkdir(exist_ok=True)
-    (settings.storage_root / "simple_datasets").mkdir(exist_ok=True)
+    for name in ("masks", "snapshots", "jobs", "tiles", "cell_sets", "simple_datasets"):
+        settings.storage_path(name).mkdir(parents=True, exist_ok=True)
+    if not settings.storage.six_folder_layout:
+        (settings.storage_root / "models").mkdir(exist_ok=True)
 
     connect_args = {}
     url = settings.database.url
@@ -62,6 +59,11 @@ def init_db(*, reset: bool = False) -> None:
     try:
         Base.metadata.create_all(_engine)
         _ensure_project_detector_columns(_engine)
+        if url.startswith("sqlite"):
+            _install_tile_counts(_engine)
+            if settings.storage.six_folder_layout:
+                from annotator_platform.services import cell_links
+                cell_links.install(_engine)
         _bootstrap_admin()
         with SessionLocal() as db:
             sync_site_admins(db)
@@ -71,6 +73,20 @@ def init_db(*, reset: bool = False) -> None:
         SessionLocal = None
         _engine = None
         raise
+
+
+def _install_tile_counts(engine):
+    count = "(SELECT COUNT(*) FROM json_each({}) WHERE COALESCE(json_extract(value, '$.deleted'), 0)=0)"
+    with engine.begin() as conn:
+        conn.exec_driver_sql("CREATE TABLE IF NOT EXISTS tile_box_counts (id TEXT PRIMARY KEY, n INTEGER NOT NULL)")
+        for operation in ("INSERT", "UPDATE OF boxes_json"):
+            trigger = "tile_counts_" + operation.split()[0].lower()
+            conn.exec_driver_sql(f"CREATE TRIGGER IF NOT EXISTS {trigger} AFTER {operation} ON detection_tiles "
+                                 f"BEGIN INSERT OR REPLACE INTO tile_box_counts VALUES(NEW.id, {count.format('NEW.boxes_json')}); END")
+        conn.exec_driver_sql("CREATE TRIGGER IF NOT EXISTS tile_counts_delete AFTER DELETE ON detection_tiles "
+                             "BEGIN DELETE FROM tile_box_counts WHERE id=OLD.id; END")
+        conn.exec_driver_sql("INSERT OR IGNORE INTO tile_box_counts SELECT id, " + count.format('boxes_json') +
+                             " FROM detection_tiles WHERE id NOT IN (SELECT id FROM tile_box_counts)")
 
 
 def _configure_sqlite(engine) -> None:

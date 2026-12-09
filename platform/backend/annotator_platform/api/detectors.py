@@ -49,6 +49,8 @@ router = APIRouter(dependencies=[Depends(authorize_request)])
 
 def pretrained_digest(runtime, filename):
     manifest = runtime / "weights.sha256"
+    if get_settings().astroseg.detector_runtime_root:
+        manifest = get_settings().astroseg.detector_runtime_root / "whole-cell-v1/weights.sha256"
     if manifest.is_file() and (runtime / filename).is_file():
         for line in manifest.read_text().splitlines():
             fields = line.split()
@@ -68,11 +70,12 @@ def root():
 
 
 def bind_runtime(config):
+    runtime_root = get_settings().astroseg.detector_runtime_root or root()
     family = config.get("family")
     if family in WHOLE_CELL:
-        config.update(runtime=str(root() / "whole-cell-v1"), family=family)
+        config.update(runtime=str(runtime_root / "whole-cell-v1"), family=family)
     elif family == FAMILY or family is None:
-        config.update(runtime=str(root() / "runtime-v12"), family=FAMILY)
+        config.update(runtime=str(runtime_root / "runtime-v12"), family=FAMILY)
     else:
         raise HTTPException(422, f"Unknown detector family {family!r}")
     return config
@@ -221,7 +224,7 @@ def delete_detector(
         deletable(db, job)
     out = dict(runs=0, removed=0, kept=0)
     for job, cfg in runs:
-        done = results.delete_run(db, job, cfg, remove_boxes, get_settings().storage_root)
+        done = results.delete_run(db, job, cfg, remove_boxes, get_settings().storage_path("jobs"))
         out["runs"] += 1
         out["removed"] += done["removed"]
         out["kept"] += done["kept"]
@@ -544,7 +547,7 @@ def run_index(job, cfg, wait=5.0):
 
 
 @router.get("/stacks/{stack_id}/planes/{plane_id}/detector-runs")
-def plane_runs(stack_id: str, plane_id: str, db: Session = Depends(get_db)):
+def plane_runs(stack_id: str, plane_id: str, names_only: bool = False, db: Session = Depends(get_db)):
     """Saved detector runs for one plane, with what has been done with their proposals."""
     stack = db.get(SourceStack, stack_id)
     plane = db.get(StackPlane, plane_id)
@@ -558,6 +561,10 @@ def plane_runs(stack_id: str, plane_id: str, db: Session = Depends(get_db)):
     ):
         cfg = json.loads(job.config_json)
         if cfg.get("action") != "cellfinder_detect" or cfg.get("plane_id") != plane_id:
+            continue
+        if names_only:
+            result.append(dict(id=job.id, name=cfg.get("model_name"), status=job.status,
+                               scope=cfg.get("scope"), created_at=job.created_at))
             continue
         job = refresh_job_status(db, job)
         path = store(job)
@@ -661,7 +668,7 @@ def undo_stack_commit(stack_id: str, job_id: str, db: Session = Depends(get_db))
 def delete_stack_run(stack_id: str, job_id: str, remove_boxes: bool = False, db: Session = Depends(get_db)):
     """Delete the run, its proposals and its files. Optionally remove the boxes it committed."""
     job, cfg = run_context(db, job_id, stack_id=stack_id)
-    return results.delete_run(db, deletable(db, job), cfg, remove_boxes, get_settings().storage_root)
+    return results.delete_run(db, deletable(db, job), cfg, remove_boxes, get_settings().storage_path("jobs"))
 
 
 @router.post("/detection-tiles/{tile_id}/detector-runs/{job_id}/undo-commit")
@@ -841,7 +848,7 @@ def freeze_tiles(db, project_id, tile_ids):
 
 def snapshot_dir(project_id):
     return (
-        get_settings().storage_root / "simple_datasets" / project_id / "reviewed_tiles"
+        get_settings().storage_path("simple_datasets") / project_id / "reviewed_tiles"
     )
 
 
@@ -910,7 +917,8 @@ def validation(
     tile = db.get(DetectionTile, tile_id)
     model_config(db, db.get(SourceStack, tile.stack_id).project_id, model_id)
     model = db.get(ModelRegistry, model_id)
-    path = Path(model.checkpoint_path).parent / side / (tile.id + ".json")
+    metrics = json.loads(model.metrics_json or "{}")
+    path = Path(metrics.get("validation_path", Path(model.checkpoint_path).parent)) / side / (tile.id + ".json")
     return (
         json.loads(path.read_text()) if model.parent_model_id and path.is_file() else []
     )

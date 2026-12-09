@@ -41,13 +41,13 @@ def token(db, stack, state):
 @router.get("")
 def listing(stack_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
     supported(db)
-    saves = history.entries(db, stack_id, "save").all()
+    saves = history.entries(db, stack_id, "save").with_entities(history.Entry.id, history.Entry.user_id, history.Entry.created, history.Entry.active).all()
     users = dict(db.execute(select(User.id, User.username).where(
         User.id.in_({v.user_id for v in saves})
     )).all())
-    actions = history.entries(db, stack_id, "edit", user_id=user.id).all()
+    actions = history.entries(db, stack_id, "edit", user_id=user.id).with_entities(history.Entry.active).all()
     rev = db.get(StackRevision, stack_id)
-    generation = history.entries(db, stack_id, "generation").first()
+    generation = history.entries(db, stack_id, "generation").with_entities(history.Entry.id).first()
     return {
         "versions": [{"id": v.id, "author": users.get(v.user_id, "Baseline"),
                       "time": v.created, "active": v.active} for v in reversed(saves)],

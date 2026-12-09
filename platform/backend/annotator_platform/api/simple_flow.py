@@ -17,7 +17,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, Depends, HTTPException, Response
 from PIL import Image, ImageDraw
 from pydantic import BaseModel, Field
-from sqlalchemy import select, update
+from sqlalchemy import select, update, text
 from sqlalchemy.orm import Session
 
 from annotator_platform.config import get_settings
@@ -28,6 +28,8 @@ from annotator_platform.services.auth import GUEST_USERNAME, get_current_user
 from annotator_platform.services.cell_export import (
     export_tile_boxes_to_cell_sets,
     fork_cell_folder,
+    mask_file,
+    store_mask,
     validate_imported_cell_folder,
 )
 from annotator_platform.services.detection_tiles import (
@@ -136,6 +138,7 @@ def list_or_create_tiles(
     plane_id: str,
     tile_size: int = DEFAULT_TILE_SIZE,
     overlap: int = DEFAULT_OVERLAP,
+    summary: bool = False,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
@@ -150,17 +153,11 @@ def list_or_create_tiles(
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
 
-    existing = {
-        (t.col, t.row): t
-        for t in db.scalars(
-            select(DetectionTile).where(
-                DetectionTile.stack_id == stack_id,
-                DetectionTile.plane_id == plane_id,
-                DetectionTile.tile_size == tile_size,
-                DetectionTile.overlap == overlap,
-            )
-        ).all()
-    }
+    scope = (
+        DetectionTile.stack_id == stack_id, DetectionTile.plane_id == plane_id,
+        DetectionTile.tile_size == tile_size, DetectionTile.overlap == overlap,
+    )
+    existing = set(db.execute(select(DetectionTile.col, DetectionTile.row).where(*scope)))
     created = 0
     for spec in specs:
         if user.username == GUEST_USERNAME or (spec.col, spec.row) in existing:
@@ -182,18 +179,17 @@ def list_or_create_tiles(
     if created:
         db.commit()
 
-    tiles = list(
-        db.scalars(
-            select(DetectionTile)
-            .where(
-                DetectionTile.stack_id == stack_id,
-                DetectionTile.plane_id == plane_id,
-                DetectionTile.tile_size == tile_size,
-                DetectionTile.overlap == overlap,
-            )
-            .order_by(DetectionTile.row, DetectionTile.col)
-        ).all()
-    )
+    if summary and db.get_bind().dialect.name == "sqlite":
+        columns = [getattr(DetectionTile, key) for key in (
+            "id", "stack_id", "plane_id", "col", "row", "x", "y", "width", "height",
+            "tile_size", "overlap", "complete", "version",
+        )]
+        counts = text("(SELECT n FROM tile_box_counts WHERE id=detection_tiles.id) AS box_count")
+        tiles = [dict(row) for row in db.execute(select(*columns, counts).where(*scope)
+                 .order_by(DetectionTile.row, DetectionTile.col)).mappings()]
+    else:
+        tiles = [_tile_dict(row) for row in db.scalars(select(DetectionTile).where(*scope)
+                 .order_by(DetectionTile.row, DetectionTile.col))]
     return dict(
         plane_id=plane_id,
         width=plane.width,
@@ -201,8 +197,8 @@ def list_or_create_tiles(
         tile_size=tile_size,
         overlap=overlap,
         guidance="Aim for dense fields (~100+ cells per tile). Adjust tile size if fields look empty.",
-        tiles=[_tile_dict(t) for t in tiles],
-        complete_count=sum(1 for t in tiles if t.complete),
+        tiles=tiles,
+        complete_count=sum(1 for t in tiles if t["complete"]),
     )
 
 
@@ -310,6 +306,12 @@ def put_boxes(
     if not result.rowcount:
         db.rollback()
         raise HTTPException(409, "Tile changed; reload before saving")
+    bounds = {box["id"]: box["xyxy"] for box in cleaned if not box["deleted"]}
+    changed = {key for key, old in originals.items() if bounds.get(key) != old["xyxy"]}
+    if changed:
+        for cell in db.scalars(select(CellSet).where(CellSet.source_tile_id == tile.id)):
+            if json.loads(cell.meta_json or "{}").get("source", {}).get("box_id") in changed:
+                db.delete(cell)  # saved stack history can still reference its immutable files
     db.commit()
     db.refresh(tile)
     return _tile_dict(tile)
@@ -325,18 +327,15 @@ def complete_tile(
     if not tile:
         raise HTTPException(404)
     _membership_stack(db, tile.stack_id, user)
+    db.execute(update(DetectionTile).where(DetectionTile.id == tile.id).values(complete=True, updated_at=datetime.utcnow()))
+    db.refresh(tile)
     boxes = [b for b in json.loads(tile.boxes_json or "[]") if not b.get("deleted")]
-    tile.complete = True
-    tile.updated_at = datetime.utcnow()
-    db.commit()
-    created = []
-    if boxes:
-        try:
-            created = export_tile_boxes_to_cell_sets(db, tile, boxes)
-        except Exception as exc:
-            tile.complete = False
-            db.commit()
-            raise HTTPException(500, f"Export to Model-2 folders failed: {exc}") from exc
+    try:
+        created = export_tile_boxes_to_cell_sets(db, tile, boxes) if boxes else []
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        raise HTTPException(500, f"Export to Model-2 folders failed: {exc}") from exc
     return dict(
         tile=_tile_dict(tile),
         exported_cell_sets=[_cell_dict(c) for c in created],
@@ -417,11 +416,19 @@ def import_cell_set(
 ):
     _membership_project(db, project_id, user)
     folder = resolve_under_permitted(body.path)
+    ident = str(uuid.uuid4())
+    if get_settings().storage.six_folder_layout:
+        import shutil
+        dest = get_settings().storage_path("cell-history") / ident / uuid.uuid4().hex
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(folder, dest)
+        folder = dest
     try:
         meta = validate_imported_cell_folder(folder)
     except (OSError, ValueError) as exc:
         raise HTTPException(422, str(exc)) from exc
     row = CellSet(
+        id=ident,
         project_id=project_id,
         path=str(folder),
         source="import",
@@ -448,9 +455,8 @@ def get_cell_set(
         raise HTTPException(404)
     _membership_project(db, cell.project_id, user)
     meta = json.loads(cell.meta_json or "{}")
-    mask_dir = Path(cell.path) / "mask"
     masks = {
-        key: (mask_dir / f"{key}.png").is_file()
+        key: mask_file(Path(cell.path), meta, key).is_file()
         for key in (meta.get("planes") or {})
     }
     stack = db.get(SourceStack, cell.source_stack_id) if cell.source_stack_id else None
@@ -491,7 +497,10 @@ def cell_mask(
     if not cell:
         raise HTTPException(404)
     _membership_project(db, cell.project_id, user)
-    path = Path(cell.path) / "mask" / f"{plane_key}.png"
+    meta = json.loads(cell.meta_json or "{}")
+    if plane_key not in meta.get("planes", {}):
+        raise HTTPException(404)
+    path = mask_file(Path(cell.path), meta, plane_key)
     if not path.is_file():
         raise HTTPException(404)
     data = path.read_bytes()
@@ -525,11 +534,13 @@ def update_mask(
     if body.plane_key not in (meta.get("planes") or {}):
         raise HTTPException(422, "Unknown plane key")
     size = int(meta.get("crop_size") or cell.crop_size)
-    mask_path = Path(cell.path) / "mask" / f"{body.plane_key}.png"
     guard = db.execute(update(CellSet).where(CellSet.id == cell.id, CellSet.complete == False)
                        .values(updated_at=datetime.utcnow()))
     if not guard.rowcount:
         raise HTTPException(409, "Cell is complete")
+    db.refresh(cell)
+    meta = json.loads(cell.meta_json or "{}")
+    mask_path = mask_file(Path(cell.path), meta, body.plane_key)
     previous = mask_path.read_bytes() if mask_path.is_file() else b""
     revision = hashlib.sha256(previous).hexdigest() if previous else "empty"
     if body.base_revision is not None and body.base_revision != revision:
@@ -574,7 +585,10 @@ def update_mask(
                     revision=revision)
     fork_cell_folder(cell)
     mask_path = Path(cell.path) / "mask" / f"{body.plane_key}.png"
-    if data:
+    if get_settings().storage.six_folder_layout:
+        store_mask(Path(cell.path), meta, body.plane_key, data)
+        cell.meta_json = json.dumps(meta)
+    elif data:
         mask_path.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.NamedTemporaryFile(dir=mask_path.parent, delete=False) as tmp:
             tmp.write(data)
@@ -599,13 +613,13 @@ def complete_cell(
     _membership_project(db, cell.project_id, user)
     meta = json.loads(cell.meta_json or "{}")
     db.execute(update(CellSet).where(CellSet.id == cell.id).values(updated_at=datetime.utcnow()))
-    center_mask = Path(cell.path) / "mask" / "000.png"
+    center_mask = mask_file(Path(cell.path), meta, "000")
     if not center_mask.is_file():
         # Fall back to first plane key if import used nonstandard naming already normalized.
         planes = list((meta.get("planes") or {}).keys())
         if not planes:
             raise HTTPException(422, "No planes in cell folder")
-        center_mask = Path(cell.path) / "mask" / f"{planes[0]}.png"
+        center_mask = mask_file(Path(cell.path), meta, planes[0])
     if not center_mask.is_file():
         raise HTTPException(422, "Draw a mask on the center plane before completing")
     with Image.open(center_mask) as img:
@@ -653,7 +667,7 @@ def set_cell_quality(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    """Store a 0–5 mask quality rating (for later filtering / training use)."""
+    """Store a 0Ã¢â‚¬â€œ5 mask quality rating (for later filtering / training use)."""
     cell = db.get(CellSet, cell_id)
     if not cell:
         raise HTTPException(404)

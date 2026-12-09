@@ -30,6 +30,7 @@ class DatabaseCfg(BaseModel):
 
 
 class StorageCfg(BaseModel):
+    six_folder_layout: bool = False
     root: str = str(ROOT / "var" / "storage")
     tile_cache_mb: int = 512
     slide_handle_limit: int = 8
@@ -65,6 +66,7 @@ class SchedulerCfg(BaseModel):
 
 
 class AstroSegCfg(BaseModel):
+    detector_runtime_root: Path | None = None
     detector_model_root: Path | None = None
     package_path: str = str(ROOT.parent / "AstroSeg")
 
@@ -81,6 +83,24 @@ class Settings(BaseSettings):
     @property
     def storage_root(self) -> Path:
         return Path(self.storage.root).resolve()
+
+    def storage_path(self, name: str) -> Path:
+        if not self.storage.six_folder_layout:
+            return self.storage_root / name
+        locations = {
+            "masks": "working/masks", "cell_sets": "working/projects",
+            "cell-history": "working/history", "jobs": "artifacts/jobs",
+            "detector-index": "artifacts/detector-index", "tiles": "artifacts/cache/tiles",
+            "snapshots": "longterm/freezes", "cascade_datasets": "longterm/freezes/cascade",
+            "simple_datasets": "artifacts/simple_datasets", "cascade_inputs": "artifacts/cascade_inputs",
+            "dataset_requests": "artifacts/dataset_requests", "locks": "runtime/locks",
+            "ssh-login": "runtime/ssh-login",
+        }
+        return self.storage_root / locations[name]
+
+    def is_scientific_path(self, path: Path) -> bool:
+        roots = [self.storage_root / part for part in ("working", "artifacts", "longterm")] if self.storage.six_folder_layout else [self.storage_root]
+        return any(path.is_relative_to(root) for root in roots)
 
     def permitted_roots(self) -> list[Path]:
         return [Path(p).resolve() for p in self.source.permitted_roots]

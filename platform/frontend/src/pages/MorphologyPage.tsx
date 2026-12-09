@@ -55,8 +55,8 @@ export default function MorphologyPage() {
   }
 
   useEffect(() => {
-    refreshList().catch((e) => setError(String(e.message || e)));
-  }, [projectId]);
+    if (!activeId) refreshList().catch((e) => setError(String(e.message || e)));
+  }, [projectId, activeId]);
 
   const scope = [activeId, planeKey].join("/");
   const history = useHistory<string>(scope + String(cell?.complete));
@@ -222,7 +222,6 @@ export default function MorphologyPage() {
     try {
       const saved = await api<CellSet>(`/api/cell-sets/${activeId}/complete`, { method: "POST" });
       setCell(prev => prev ? {...prev, ...saved} : saved);
-      await refreshList();
       setStatus("Cell marked complete for Model 2 training");
     } catch (e: any) {
       setError(e.message || String(e));
@@ -235,7 +234,6 @@ export default function MorphologyPage() {
     if (!activeId) return;
     const saved = await api<CellSet>(`/api/cell-sets/${activeId}/reopen`, { method: "POST" });
     setCell(prev => prev ? {...prev, ...saved} : saved);
-    await refreshList();
   }
 
   async function setQuality(rating: number) {

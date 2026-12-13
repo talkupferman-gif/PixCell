@@ -58,7 +58,7 @@ Cluster `AGENTS.md` + `skills/` are **not** part of upload or promote. Do not co
 - [ ] **Upload:** pull GitHub `main` into cluster `development/` (only when the user asked to upload/sync; keep sparse excludes for `skills/` + `AGENTS.md` + `launcher/`). Confirm `platform/frontend/dist/index.html` is built; user may open `development/` to inspect app changes vs live.
 - [ ] Run `verify_six_folders.py` against `development/staging/`.
 - [ ] Check active leases (`pixcell-cluster`) and wait for an idle window.
-- [ ] **Hard stop (official version update):** obtain explicit approval from **Masha or Tal** before running `promote_to_main.py promote <label>` (or `rollback <snapshot>`).
+- [ ] **Hard stop (official version update):** obtain explicit approval from **Segev or Tal** before running `promote_to_main.py promote <label>` (or `rollback <snapshot>`).
 - [ ] Run read-only post-promote health + SQLite project-list check.
 
 ## Mandatory Verification
@@ -73,7 +73,7 @@ After promote (read-only live check):
 
 ## Hard Stops
 
-**ALWAYS stop and ask** (approver for promote/rollback: **Masha or Tal**) before:
+**ALWAYS stop and ask** (approver for promote/rollback: **Segev or Tal**) before:
 - Running `git push origin main`
 - Syncing / uploading into cluster `development/`
 - Writing to cluster `main/` (including syncing `astroseg/`)

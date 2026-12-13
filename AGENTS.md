@@ -28,7 +28,7 @@ Specialists stay explicit-load, but these gates are mandatory when the work matc
 3. **Hard stop:** get explicit user approval before `git push origin main`. Default finish behavior is to **stop and wait** — never auto-push or auto-promote.
 4. **Upload / sync** (building copy only): pull GitHub `main` into cluster `development/` for **app trees only** (`platform/`, `astroseg/`, `tools/`, `docs/`, plus app root files such as `README.md` / `LAYOUT.md`). Do **not** treat `skills/`, `AGENTS.md`, or `launcher/` as part of upload (`launcher/` ships only via `main/launcher/PixCell-Installer.zip`).
 5. Stage and verify in `development/staging/` (including `platform/scripts/verify_six_folders.py`).
-6. **Official version update:** **Hard stop** — get explicit approval from **Masha or Tal** before running `platform/scripts/promote_to_main.py`. That is what `pixcell-release` owns.
+6. **Official version update:** **Hard stop** — get explicit approval from **Segev or Tal** before running `platform/scripts/promote_to_main.py`. That is what `pixcell-release` owns.
 7. Verify live service health (`/api/health`) and read-only SQLite access after promotion.
 
 **Cluster agent rules (version-independent):** On ELSC, live `AGENTS.md` + `skills/` sit at the **project root** next to the six folders. Edits and syncs for agent rules go **only** there — never into `development/skills/` or `development/AGENTS.md`. Keep the `development/` checkout sparse so `skills/`, `AGENTS.md`, and `launcher/` stay absent from the building tree (they remain in GitHub for the local repo; the Windows zip is updated under `main/launcher/` only).
@@ -67,7 +67,7 @@ Keep browsable trees tidy. Agents must **not** leave helper scripts, one-off ins
 
 Always **stop and ask the user** before:
 1. Writing to or modifying anything under cluster `main/` or `data/`.
-2. Running `platform/scripts/promote_to_main.py` (`promote` or `rollback`). Approver may be **Masha or Tal**.
+2. Running `platform/scripts/promote_to_main.py` (`promote` or `rollback`). Approver may be **Segev or Tal**.
 3. Pushing commits to GitHub `origin/main`.
 
 ## Strict Path Ownership Matrix

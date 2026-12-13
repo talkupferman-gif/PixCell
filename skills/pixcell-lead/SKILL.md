@@ -60,7 +60,7 @@ description: Coordinates PixCell development by running a guided intake intervie
 
 Always pause and get explicit user approval before:
 - Modifying anything under cluster `main/` or `data/`
-- Running `platform/scripts/promote_to_main.py` (`promote` or `rollback`) — approver may be **Masha or Tal**
+- Running `platform/scripts/promote_to_main.py` (`promote` or `rollback`) — approver may be **Segev or Tal**
 - Pushing to GitHub `origin/main`
 - Syncing / uploading into cluster `development/`
 

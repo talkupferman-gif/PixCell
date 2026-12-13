@@ -523,7 +523,7 @@ def train_defaults(
     model_id: str | None = None,
     db: Session = Depends(get_db),
 ):
-    tile_ids = part1_train.complete_tile_ids(db, project_id)
+    tiles = part1_train.complete_tiles(db, project_id)
     family = "yolo11"
     if model_id:
         try:
@@ -531,7 +531,8 @@ def train_defaults(
         except LookupError:
             pass
     return dict(
-        tile_ids=tile_ids,
+        tile_ids=[t["id"] for t in tiles],
+        tiles=tiles,
         family=family,
         schema=schema_for_family(family),
         models=registry.list_models(db)["models"],

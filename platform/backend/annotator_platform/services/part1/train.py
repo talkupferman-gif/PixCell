@@ -32,15 +32,51 @@ def _rect(tile: DetectionTile) -> list[float]:
 
 
 def complete_tile_ids(db: Session, project_id: str) -> list[str]:
+    return [row["id"] for row in complete_tiles(db, project_id)]
+
+
+def complete_tiles(db: Session, project_id: str) -> list[dict[str, Any]]:
+    """Complete project tiles with human-readable labels and box counts for the Train UI."""
     stacks = {
         s.id: s
         for s in db.scalars(select(SourceStack).where(SourceStack.project_id == project_id))
     }
-    ids = []
-    for tile in db.scalars(select(DetectionTile).where(DetectionTile.complete == True)):  # noqa: E712
-        if tile.stack_id in stacks:
-            ids.append(tile.id)
-    return ids
+    planes = {
+        p.id: p
+        for p in db.scalars(
+            select(StackPlane).where(StackPlane.stack_id.in_(list(stacks) or ["__none__"]))
+        )
+    }
+    rows: list[dict[str, Any]] = []
+    for tile in db.scalars(
+        select(DetectionTile)
+        .where(DetectionTile.complete == True)  # noqa: E712
+        .order_by(DetectionTile.stack_id, DetectionTile.plane_id, DetectionTile.row, DetectionTile.col)
+    ):
+        stack = stacks.get(tile.stack_id)
+        if not stack:
+            continue
+        plane = planes.get(tile.plane_id)
+        plane_label = (plane.filename if plane and plane.filename else None) or (
+            f"z={plane.z_um}" if plane and plane.z_um is not None else tile.plane_id[:8]
+        )
+        boxes = json.loads(tile.boxes_json or "[]")
+        box_count = sum(1 for b in boxes if not b.get("deleted"))
+        label = f"{stack.name} · {plane_label} · tile ({tile.col},{tile.row})"
+        rows.append(
+            dict(
+                id=tile.id,
+                label=label,
+                box_count=box_count,
+                stack_id=tile.stack_id,
+                stack_name=stack.name,
+                plane_id=tile.plane_id,
+                plane_label=plane_label,
+                col=tile.col,
+                row=tile.row,
+            )
+        )
+    return rows
 
 
 def freeze_tiles(db: Session, project_id: str, tile_ids: list[str], *, val_fraction: float, seed: int) -> list[dict]:

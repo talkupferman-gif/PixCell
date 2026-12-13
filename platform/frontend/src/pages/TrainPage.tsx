@@ -3,11 +3,21 @@ import { Link, useParams } from "react-router-dom";
 import { api } from "../lib/api";
 
 type Model = { id: string; name: string; architecture: string; seed?: boolean; finetunable?: boolean };
+type TrainTile = {
+  id: string;
+  label: string;
+  box_count: number;
+  stack_name?: string;
+  plane_label?: string;
+  col?: number;
+  row?: number;
+};
 type Field = {
   key: string;
   type: string;
   default: any;
   label: string;
+  help?: string;
   min?: number;
   max?: number;
 };
@@ -16,7 +26,7 @@ export default function TrainPage() {
   const { projectId } = useParams();
   const [models, setModels] = useState<Model[]>([]);
   const [parent, setParent] = useState("");
-  const [allTiles, setAllTiles] = useState<string[]>([]);
+  const [allTiles, setAllTiles] = useState<TrainTile[]>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [editing, setEditing] = useState(false);
   const [schema, setSchema] = useState<Field[]>([]);
@@ -35,13 +45,18 @@ export default function TrainPage() {
     const q = modelId ? `?model_id=${encodeURIComponent(modelId)}` : "";
     const res = await api<{
       tile_ids: string[];
+      tiles?: TrainTile[];
       schema: Field[];
       models: Model[];
       family: string;
     }>(`/api/projects/${projectId}/part1/train/defaults${q}`);
     setModels(res.models || []);
-    setAllTiles(res.tile_ids || []);
-    setSelected(new Set(res.tile_ids || []));
+    const tiles =
+      res.tiles?.length
+        ? res.tiles
+        : (res.tile_ids || []).map((id) => ({ id, label: id.slice(0, 12) + "…", box_count: 0 }));
+    setAllTiles(tiles);
+    setSelected(new Set(tiles.map((t) => t.id)));
     setSchema(res.schema || []);
     const next: Record<string, any> = {};
     for (const f of res.schema || []) next[f.key] = f.default;
@@ -193,20 +208,30 @@ export default function TrainPage() {
         </label>
 
         <div>
-          <div style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
+          <div style={{ display: "flex", gap: "0.5rem", alignItems: "center", flexWrap: "wrap" }}>
             <strong>Training tiles</strong>
             <span className="muted">
               {selected.size} / {allTiles.length} complete tiles
+              {allTiles.length
+                ? ` · ${allTiles.filter((t) => selected.has(t.id)).reduce((n, t) => n + (t.box_count || 0), 0)} boxes selected`
+                : ""}
             </span>
             <button type="button" onClick={() => setEditing((v) => !v)}>
               {editing ? "Done editing" : "Edit training data"}
             </button>
           </div>
           {editing && (
-            <div style={{ maxHeight: 220, overflow: "auto", marginTop: "0.5rem" }}>
-              {allTiles.map((id) => (
-                <label key={id} style={{ display: "block" }}>
-                  <input type="checkbox" checked={selected.has(id)} onChange={() => toggleTile(id)} /> {id.slice(0, 12)}…
+            <div style={{ maxHeight: 260, overflow: "auto", marginTop: "0.5rem" }}>
+              {allTiles.map((tile) => (
+                <label key={tile.id} style={{ display: "flex", gap: "0.5rem", alignItems: "baseline", padding: "0.15rem 0" }}>
+                  <input type="checkbox" checked={selected.has(tile.id)} onChange={() => toggleTile(tile.id)} />
+                  <span>
+                    {tile.label}
+                    <span className="muted">
+                      {" "}
+                      · {tile.box_count} {tile.box_count === 1 ? "box" : "boxes"}
+                    </span>
+                  </span>
                 </label>
               ))}
               {!allTiles.length && <p className="muted">No complete tiles in this project yet.</p>}
@@ -218,8 +243,20 @@ export default function TrainPage() {
           <summary>Hyperparameters</summary>
           <div style={{ display: "grid", gap: "0.35rem", marginTop: "0.5rem" }}>
             {schema.map((f) => (
-              <label key={f.key} style={{ display: "grid", gridTemplateColumns: "1fr 160px", gap: "0.5rem" }}>
-                <span>{f.label}</span>
+              <label key={f.key} style={{ display: "grid", gridTemplateColumns: "1fr 160px", gap: "0.5rem", alignItems: "center" }}>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: "0.35rem" }}>
+                  {f.label}
+                  {f.help ? (
+                    <span
+                      className="hp-help"
+                      title={f.help}
+                      aria-label={f.help}
+                      tabIndex={0}
+                    >
+                      ?
+                    </span>
+                  ) : null}
+                </span>
                 {f.type === "bool" ? (
                   <input
                     type="checkbox"

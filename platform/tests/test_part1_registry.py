@@ -41,12 +41,16 @@ def test_models_part1_root(part1_settings, tmp_path: Path):
 
 
 def test_hyperparam_defaults():
+    from annotator_platform.services.part1.hyperparams import schema_for_family
+
     d = defaults_for_family("yolo11")
     assert d["epochs"] == 3
     assert d["augment"] is True
     merged = merge_hyperparameters("yolo11", {"epochs": 10, "unknown": 1})
     assert merged["epochs"] == 10
     assert "unknown" not in merged
+    schema = schema_for_family("yolo11")
+    assert all(f.get("help") for f in schema)
 
 
 def test_publish_overwrite(part1_settings, tmp_path: Path, monkeypatch):

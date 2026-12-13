@@ -913,3 +913,25 @@ dialog::backdrop {background:#000a}dialog button+button {margin-left:8px}.danger
   color: var(--text);
   font-size: 0.85rem;
 }
+
+.hp-help {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.05rem;
+  height: 1.05rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1;
+  color: var(--muted);
+  cursor: help;
+  user-select: none;
+}
+.hp-help:hover,
+.hp-help:focus-visible {
+  color: var(--text);
+  border-color: var(--text);
+  outline: none;
+}

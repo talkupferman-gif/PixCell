@@ -33,17 +33,22 @@ from pathlib import Path
 
 APP_NAME = "PixCell"
 DEFAULT_PROJECT = "/ems/elsc-labs/habib-n/tal.kupferman/Project_Annotation_Platform"
+LIVE_PORT = 18780
+DEV_PORT = 18781
+
+# Set by activate_paths() before load_config / logging for the chosen mode.
 DATA_DIR = Path(os.environ.get("APPDATA") or Path.home()) / APP_NAME
 CONFIG_PATH = DATA_DIR / "launcher.json"
 LOG_PATH = DATA_DIR / "launcher.log"
 TUNNEL_LOG_PATH = DATA_DIR / "tunnel.log"
 PROFILE_DIR = DATA_DIR / "profile"
+DISPLAY_NAME = APP_NAME
 
 DEFAULT_CONFIG = {
     "ssh_host": "",
     "ssh_command": "ssh",
     "project_dir": DEFAULT_PROJECT,
-    "port": 18780,
+    "port": LIVE_PORT,
     "open_path": "/",
     # "auto" requests the partition's longest time limit (capped by AUTO_TIME_CAP).
     "job_time": "auto",
@@ -53,6 +58,62 @@ DEFAULT_CONFIG = {
     "grace_minutes": 30,
     "heartbeat_seconds": 120,
 }
+
+
+def is_dev_executable(argv0=None):
+    """True when launched as PixCellDevLauncher.exe (or an explicit --dev CLI)."""
+    stem = Path(argv0 if argv0 is not None else sys.argv[0]).stem.lower()
+    return stem in {"pixcelldevlauncher", "pixcell-dev", "pixcelldev"}
+
+
+def activate_paths(mode="live"):
+    """Point AppData / logs / browser profile at live or Development."""
+    global DATA_DIR, CONFIG_PATH, LOG_PATH, TUNNEL_LOG_PATH, PROFILE_DIR, DISPLAY_NAME
+    if mode == "dev":
+        DISPLAY_NAME = "PixCellDevLauncher"
+        DATA_DIR = Path(os.environ.get("APPDATA") or Path.home()) / "PixCellDev"
+        PROFILE_DIR = DATA_DIR / "dev-profile"
+    else:
+        DISPLAY_NAME = APP_NAME
+        DATA_DIR = Path(os.environ.get("APPDATA") or Path.home()) / APP_NAME
+        PROFILE_DIR = DATA_DIR / "profile"
+    CONFIG_PATH = DATA_DIR / "launcher.json"
+    LOG_PATH = DATA_DIR / "launcher.log"
+    TUNNEL_LOG_PATH = DATA_DIR / "tunnel.log"
+
+
+def apply_mode(config, mode="live"):
+    """Attach release/state paths for live (current + data) or Development."""
+    merged = dict(DEFAULT_CONFIG)
+    merged.update(config)
+    merged["mode"] = mode
+    project = merged["project_dir"].rstrip("/")
+    if mode == "dev":
+        merged["port"] = DEV_PORT
+        merged["release_root"] = f"{project}/development"
+        merged["state_dir"] = f"{project}/development/staging/runtime"
+        merged["annotator_config"] = f"{project}/development/staging/config.yaml"
+    else:
+        merged["port"] = int(merged.get("port") or LIVE_PORT)
+        merged["release_root"] = f"{project}/current"
+        merged["state_dir"] = f"{project}/data/runtime"
+        merged["annotator_config"] = f"{project}/data/config.yaml"
+    return merged
+
+
+def seed_ssh_host_from_live(config):
+    """Reuse the live launcher's SSH host when Development has none yet."""
+    if config.get("ssh_host"):
+        return config
+    live = Path(os.environ.get("APPDATA") or Path.home()) / APP_NAME / "launcher.json"
+    try:
+        host = json.loads(live.read_text(encoding="utf-8-sig")).get("ssh_host", "")
+    except (OSError, ValueError):
+        return config
+    if host:
+        config = dict(config)
+        config["ssh_host"] = host
+    return config
 
 SSH_COMMON = [
     "-o", "BatchMode=yes",
@@ -194,9 +255,9 @@ def _parse_job(job_id, info):
     return JobInfo(job_id, state.upper(), node, parse_slurm_duration(left))
 
 
-def parse_status(output):
+def parse_status(output, default_port=LIVE_PORT):
     """Parse the PIXCELL: lines printed by STATUS_SCRIPT."""
-    port, job, successor = 18780, None, None
+    port, job, successor = default_port, None, None
     clients, release, action = None, "", ""
     for line in output.splitlines():
         if not line.startswith("PIXCELL:"):
@@ -256,7 +317,7 @@ def build_app_url(port, code, open_path):
 REMOTE_PRELUDE = r"""
 set -u
 umask 007
-STATE="$PROJECT/data/runtime"
+STATE="$STATE_DIR"
 CLIENTS="$STATE/clients"
 resolve_time() {
     if [ "$JOB_TIME" != "auto" ]; then printf '%s' "$JOB_TIME"; return; fi
@@ -290,7 +351,7 @@ promote_next() { echo "$nxt" > "$STATE/service.job"; rm -f "$STATE/service.next"
 # Sets PORT cur cur_info nxt nxt_info. Pass "locked" when the caller already
 # holds service.lock (a second flock on the same file would deadlock).
 load_state() {
-    PORT=18780; [ -s "$STATE/port" ] && PORT=$(tr -dc '0-9' < "$STATE/port")
+    PORT="$DEFAULT_PORT"; [ -s "$STATE/port" ] && PORT=$(tr -dc '0-9' < "$STATE/port")
     cur=""; [ -s "$STATE/service.job" ] && cur=$(tr -dc '0-9' < "$STATE/service.job")
     cur_info=""; [ -n "$cur" ] && cur_info=$(info "$cur")
     nxt=""; [ -s "$STATE/service.next" ] && nxt=$(tr -dc '0-9' < "$STATE/service.next")
@@ -373,7 +434,9 @@ flock -u 9; exec 9>&-
 if [ "$action" = submit ]; then
     T=$(resolve_time)
     echo "PIXCELL:MSG|submitting node with time limit $T"
-    PIXCELL_CLIENT_ID="$CLIENT_ID" PIXCELL_GRACE_MINUTES="$GRACE_MINUTES" bash "$PROJECT/current/platform/scripts/start_pilot.sh" "$T" 2>&1 | sed 's/^/PIXCELL:MSG|/'
+    PIXCELL_CLIENT_ID="$CLIENT_ID" PIXCELL_GRACE_MINUTES="$GRACE_MINUTES" \
+      ANNOTATOR_CONFIG="$ANNOTATOR_CONFIG" PILOT_STATE="$STATE" \
+      bash "$RELEASE_ROOT/platform/scripts/start_pilot.sh" "$T" 2>&1 | sed 's/^/PIXCELL:MSG|/'
     rc=${PIPESTATUS[0]}
     [ "$rc" -eq 0 ] || exit "$rc"
 fi
@@ -432,7 +495,7 @@ T=$(resolve_time)
     fi
     cmd=$(scontrol show job -o "$cur" 2>/dev/null | tr ' ' '\n' | sed -n 's/^Command=//p' | head -n 1)
     REL=${cmd%/platform/scripts/serve_pilot.sh}
-    if [ -z "$cmd" ] || [ ! -d "$REL/platform" ]; then REL=$(readlink -f "$PROJECT/current"); fi
+    if [ -z "$cmd" ] || [ ! -d "$REL/platform" ]; then REL=$(readlink -f "$RELEASE_ROOT"); fi
     job=$(sbatch --parsable --partition="$CPU_PARTITION" --nodes=1 --ntasks=1 --cpus-per-task=2 \
         --mem=4G --time="$T" --job-name=astroseg-pilot --dependency="afterany:$cur" \
         --chdir="$REL/platform" --output="$STATE/service-%j.log" \
@@ -445,14 +508,14 @@ T=$(resolve_time)
 
 GRANT_SCRIPT = r"""
 load_state
-REL=$(readlink -f "$PROJECT/current")
+REL=$(readlink -f "$RELEASE_ROOT")
 if [ -n "$cur_info" ]; then
     cmd=$(scontrol show job -o "$cur" 2>/dev/null | tr ' ' '\n' | sed -n 's/^Command=//p' | head -n 1)
     case "$cmd" in
-        "$PROJECT"/versions/*/platform/scripts/serve_pilot.sh) REL=${cmd%/platform/scripts/serve_pilot.sh} ;;
+        */platform/scripts/serve_pilot.sh) REL=${cmd%/platform/scripts/serve_pilot.sh} ;;
     esac
 fi
-ANNOTATOR_CONFIG="$PROJECT/data/config.yaml" "$REL/venv/bin/python" \
+ANNOTATOR_CONFIG="$ANNOTATOR_CONFIG" "$REL/venv/bin/python" \
     "$REL/platform/scripts/issue_pilot_login.py"
 """
 
@@ -532,14 +595,19 @@ class JobObject:
             log.exception("Could not add process %s to the job object", process.pid)
 
 
-def acquire_single_instance(preview=False):
-    """Return a mutex handle, or None when another launcher is running."""
+def acquire_single_instance(mode="live"):
+    """Return a mutex handle, or None when another launcher of this mode is running."""
     if os.name != "nt":
         return object()
+    names = {
+        "live": "Local\\PixCellLauncher",
+        "dev": "Local\\PixCellDevLauncher",
+        "preview": "Local\\PixCellPreview",
+    }
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
     kernel32.CreateMutexW.restype = wintypes.HANDLE
     kernel32.CreateMutexW.argtypes = [wintypes.LPVOID, wintypes.BOOL, wintypes.LPCWSTR]
-    handle = kernel32.CreateMutexW(None, False, "Local\\PixCellPreview" if preview else "Local\\PixCellLauncher")
+    handle = kernel32.CreateMutexW(None, False, names.get(mode, names["live"]))
     if ctypes.get_last_error() == 183:  # ERROR_ALREADY_EXISTS
         return None
     return handle
@@ -606,9 +674,16 @@ class Cluster:
     def ssh_base(self):
         return [self.config["ssh_command"], *SSH_COMMON]
 
+    def default_port(self):
+        return int(self.config.get("port") or LIVE_PORT)
+
     def run(self, body, timeout=90, job_time=None, extra=None):
         env = {
             "PROJECT": self.config["project_dir"],
+            "STATE_DIR": self.config["state_dir"],
+            "RELEASE_ROOT": self.config["release_root"],
+            "ANNOTATOR_CONFIG": self.config["annotator_config"],
+            "DEFAULT_PORT": self.default_port(),
             "JOB_TIME": job_time or self.config["job_time"],
             "CPU_PARTITION": CPU_PARTITION,
             "AUTO_TIME_CAP": AUTO_TIME_CAP,
@@ -641,11 +716,11 @@ class Cluster:
 
     def status(self):
         """Read-only state of the node (never changes leases)."""
-        return parse_status(self.run(STATUS_SCRIPT, timeout=45))
+        return parse_status(self.run(STATUS_SCRIPT, timeout=45), self.default_port())
 
     def heartbeat(self):
         """Refresh this launcher's lease and read the node state."""
-        return parse_status(self.run(HEARTBEAT_SCRIPT, timeout=45))
+        return parse_status(self.run(HEARTBEAT_SCRIPT, timeout=45), self.default_port())
 
     def open(self, cold):
         """Register this launcher and decide join, submit or stopping.
@@ -655,7 +730,7 @@ class Cluster:
         cold=False (a reconnect) never stops a node.
         """
         output = self.run(OPEN_SCRIPT, timeout=150, extra={"COLD": 1 if cold else 0})
-        return parse_status(output)
+        return parse_status(output, self.default_port())
 
     def close(self):
         """Remove this launcher's lease; the last one out stops the node."""
@@ -713,9 +788,10 @@ class Supervisor(threading.Thread):
         now = time.time()
         self.submit_times = [t for t in self.submit_times if now - t < 900] + [now]
         if len(self.submit_times) > 3:
+            state = self.config.get("state_dir", "data/runtime")
             raise Fatal(
                 "The cluster node keeps ending right after it is requested. "
-                "Check the newest data/runtime/service-JOBID.log on the cluster.")
+                f"Check the newest service-JOBID.log under {state} on the cluster.")
 
     def describe(self, job, status):
         parts = [f"Node {job.node} (job {job.job_id})"]
@@ -989,15 +1065,16 @@ def run_app(config, open_path, preview=None):
     jobs = JobObject()
     supervisor = PreviewSupervisor(config, events, jobs, open_path, preview) if preview else Supervisor(config, events, jobs, open_path)
     state = {"browser": None, "fallback": False, "closing": False}
+    title_name = DISPLAY_NAME
 
     root = tk.Tk()
-    root.title(f"{APP_NAME} connection · {LAUNCHER_BUILD}")
+    root.title(f"{title_name} connection · {LAUNCHER_BUILD}")
     root.geometry("380x150")
     root.resizable(False, False)
     status_var, detail_var = tk.StringVar(value="Starting..."), tk.StringVar(value="")
     tk.Label(root, textvariable=status_var, font=("Segoe UI", 13, "bold")).pack(pady=(18, 2))
     tk.Label(root, textvariable=detail_var, wraplength=340, justify="center").pack()
-    quit_button = tk.Button(root, text="Quit PixCell")
+    quit_button = tk.Button(root, text=f"Quit {title_name}")
     quit_button.pack(pady=14)
 
     def shutdown(*_):
@@ -1053,7 +1130,7 @@ def run_app(config, open_path, preview=None):
                         else:
                             root.deiconify()
                     elif connected:
-                        root.title(f"{APP_NAME} - connected")
+                        root.title(f"{title_name} - connected")
                 elif kind == "launch":
                     launch(event[1])
                 elif kind == "fallback":
@@ -1066,7 +1143,7 @@ def run_app(config, open_path, preview=None):
                     log.error("Fatal: %s", event[1])
                     root.deiconify()
                     messagebox.showerror(
-                        f"{APP_NAME} cannot connect",
+                        f"{title_name} cannot connect",
                         f"{event[1]}\n\nLog: {LOG_PATH}", parent=root)
                     shutdown()
         except queue.Empty:
@@ -1108,7 +1185,7 @@ def ask_for_host():
     root = tk.Tk()
     root.withdraw()
     host = simpledialog.askstring(
-        f"{APP_NAME} first run",
+        f"{DISPLAY_NAME} first run",
         "SSH host name of the cluster login server\n(the name you use in 'ssh <host>'):",
         parent=root)
     root.destroy()
@@ -1128,43 +1205,63 @@ def show_error(title, message):
         log.exception("Could not show error dialog")
 
 
-LAUNCHER_BUILD = "six-folders-20261206"
+LAUNCHER_BUILD = "dev-mode-20261213"
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Open PixCell on the cluster with one click.")
     parser.add_argument("--version", action="version", version=LAUNCHER_BUILD)
     parser.add_argument("--host", help="SSH host (saved for next time)")
+    parser.add_argument("--dev", action="store_true",
+                        help="Open the Development build (development/ + staging data)")
     parser.add_argument("--preview", nargs="?", const="", metavar="RELEASE", help="Open a read-only older release")
     parser.add_argument("--path", help="App page to open, such as /stacks/ID/cascade")
     parser.add_argument("--status", action="store_true", help="Print the node status and exit")
     parser.add_argument("--verbose", action="store_true")
     args = parser.parse_args(argv)
+    # Same binary is shipped as PixCell.exe and PixCellDevLauncher.exe; the
+    # executable name selects Development mode without needing --dev.
+    if is_dev_executable(sys.argv[0]):
+        args.dev = True
+
+    if args.dev and args.preview is not None:
+        show_error(APP_NAME, "Use either PixCellDevLauncher / --dev or --preview, not both.")
+        return 2
+
+    mode = "preview" if args.preview is not None else ("dev" if args.dev else "live")
+    if mode == "preview":
+        activate_paths("live")  # preview keeps live AppData; separate mutex only
+    else:
+        activate_paths(mode)
 
     setup_logging(args.verbose)
-    config = load_config()
+    raw = load_config()
+    if mode == "dev":
+        raw = seed_ssh_host_from_live(raw)
+    config = apply_mode(raw, "dev" if mode == "dev" else "live")
     if args.host:
         config["ssh_host"] = args.host
-        save_config(config)
+        save_config({k: config[k] for k in DEFAULT_CONFIG if k in config})
 
     if args.status:
         if not config["ssh_host"]:
             print("No SSH host configured; pass --host.")
             return 2
         status = Cluster(config).status()
-        print(f"port={status.port} job={status.job} next={status.successor}")
+        print(f"mode={config['mode']} port={status.port} job={status.job} next={status.successor}")
         return 0
 
-    mutex = acquire_single_instance(preview=args.preview is not None)
+    mutex = acquire_single_instance(mode)
     if mutex is None:
-        show_error(APP_NAME, "PixCell is already running.")
+        show_error(DISPLAY_NAME, f"{DISPLAY_NAME} is already running.")
         return 1
     if not config["ssh_host"]:
         config["ssh_host"] = ask_for_host()
         if not config["ssh_host"]:
             return 1
-        save_config(config)
+        save_config({k: config[k] for k in DEFAULT_CONFIG if k in config})
 
-    log.info("Starting launcher, host=%s", config["ssh_host"])
+    log.info("Starting launcher mode=%s host=%s release=%s state=%s",
+             config["mode"], config["ssh_host"], config["release_root"], config["state_dir"])
     atexit.register(set_keep_awake, False)
     open_path = args.path or config["open_path"]
     try:
@@ -1176,7 +1273,7 @@ def main(argv=None):
         run_app(config, open_path, preview)
     except Exception as exc:
         log.exception("Launcher crashed")
-        show_error(f"{APP_NAME} stopped", f"{exc}\n\nLog: {LOG_PATH}")
+        show_error(f"{DISPLAY_NAME} stopped", f"{exc}\n\nLog: {LOG_PATH}")
         return 1
     return 0
 

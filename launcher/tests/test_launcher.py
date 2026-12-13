@@ -1,3 +1,4 @@
+import os
 import sys
 import tempfile
 import unittest
@@ -28,6 +29,51 @@ class StartupTests(unittest.TestCase):
             connect.assert_called_with("127.0.0.1", 18780, timeout=5)
             connection.request.assert_called_with("GET", "/api/health")
             connection.close.assert_called()
+
+
+class ModeProfileTests(unittest.TestCase):
+    def test_live_paths(self):
+        cfg = launcher.apply_mode({"ssh_host": "elsc", "project_dir": "/proj"}, "live")
+        self.assertEqual(cfg["mode"], "live")
+        self.assertEqual(cfg["port"], launcher.LIVE_PORT)
+        self.assertEqual(cfg["release_root"], "/proj/current")
+        self.assertEqual(cfg["state_dir"], "/proj/data/runtime")
+        self.assertEqual(cfg["annotator_config"], "/proj/data/config.yaml")
+
+    def test_dev_paths(self):
+        cfg = launcher.apply_mode({"ssh_host": "elsc", "project_dir": "/proj/"}, "dev")
+        self.assertEqual(cfg["mode"], "dev")
+        self.assertEqual(cfg["port"], launcher.DEV_PORT)
+        self.assertEqual(cfg["release_root"], "/proj/development")
+        self.assertEqual(cfg["state_dir"], "/proj/development/staging/runtime")
+        self.assertEqual(cfg["annotator_config"], "/proj/development/staging/config.yaml")
+
+    def test_activate_paths_dev_uses_separate_appdata(self):
+        with tempfile.TemporaryDirectory() as directory:
+            with patch.dict(os.environ, {"APPDATA": directory}):
+                launcher.activate_paths("dev")
+                self.assertTrue(str(launcher.DATA_DIR).endswith("PixCellDev"))
+                self.assertEqual(launcher.DISPLAY_NAME, "PixCellDevLauncher")
+                self.assertEqual(launcher.PROFILE_DIR.name, "dev-profile")
+                launcher.activate_paths("live")
+                self.assertTrue(str(launcher.DATA_DIR).endswith("PixCell"))
+                self.assertEqual(launcher.DISPLAY_NAME, "PixCell")
+
+    def test_dev_executable_name(self):
+        self.assertTrue(launcher.is_dev_executable(r"C:\Apps\PixCellDevLauncher.exe"))
+        self.assertTrue(launcher.is_dev_executable("PixCellDevLauncher"))
+        self.assertFalse(launcher.is_dev_executable(r"C:\Apps\PixCell.exe"))
+
+    def test_seed_ssh_host_from_live(self):
+        with tempfile.TemporaryDirectory() as directory:
+            live = Path(directory) / "PixCell"
+            live.mkdir()
+            (live / "launcher.json").write_text('{"ssh_host": "from-live"}', encoding="utf-8")
+            with patch.dict(os.environ, {"APPDATA": directory}):
+                seeded = launcher.seed_ssh_host_from_live({"ssh_host": ""})
+                self.assertEqual(seeded["ssh_host"], "from-live")
+                kept = launcher.seed_ssh_host_from_live({"ssh_host": "already"})
+                self.assertEqual(kept["ssh_host"], "already")
 
 
 class DurationTests(unittest.TestCase):

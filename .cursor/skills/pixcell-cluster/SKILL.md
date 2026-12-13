@@ -28,7 +28,7 @@ description: Manages ELSC HUJI cluster operations, Slurm CPU/GPU job scheduling,
 2. **ELSC login-node safety:**
    - **Never** run long-lived apps, uvicorn, Jupyter, or `srun` on `LoginServer`.
    - Use only short, batched SSH commands (`ssh -o BatchMode=yes -o ConnectTimeout=20 <alias> '...'`), one call per step, no retry loops.
-   - Anything taking longer than ~1 minute MUST run via `sbatch` with an explicit log file.
+   - Anything taking longer than ~1 minute MUST run via `sbatch` with an explicit log file — including `promote_to_main.py` (see `pixcell-release`). Do not park promote/health loops on the login node.
    - If you ever see `fork: Resource temporarily unavailable`, stop immediately and clean up before doing anything else.
 3. **Strict Slurm log & resource hygiene (no stray `slurm-*.out` files; no visible clutter):**
    - Every `sbatch` MUST specify explicit partition (`elscn.q` for CPU, `gpu.q` for GPU), `--gres` (e.g., `gpu:a100:1`), CPUs, memory, time limit, AND `-o` log path inside its proper home:

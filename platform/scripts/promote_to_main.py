@@ -21,6 +21,37 @@ def copy_platform(source, target):
         raise ValueError("Build the production frontend before promotion")
 
 
+def _env_without_slurm():
+    """Drop SLURM_* so a nested srun targets the pilot job, not this promote step."""
+    return {key: value for key, value in os.environ.items() if not key.startswith("SLURM_")}
+
+
+def pilot_health_ok(job, port, release_name):
+    """Probe /api/health inside the pilot allocation (works from another compute job).
+
+    The pilot binds 127.0.0.1 by default, so the check must run on the pilot node via
+    ``srun --jobid``. Clear SLURM_* first — otherwise an outer sbatch allocation makes
+    that srun hang. Never run this long promote loop on LoginServer.
+    """
+    check = subprocess.run(
+        [
+            "srun", f"--jobid={job}", "--overlap", "-n1", "--quiet",
+            "curl", "-fsS", "--max-time", "3",
+            f"http://127.0.0.1:{port}/api/health",
+        ],
+        capture_output=True,
+        text=True,
+        env=_env_without_slurm(),
+    )
+    if check.returncode != 0:
+        return False
+    try:
+        payload = json.loads(check.stdout)
+    except json.JSONDecodeError:
+        return False
+    return payload.get("release") == release_name
+
+
 def run(root, action, label):
     root = root.resolve()
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", label):
@@ -64,11 +95,8 @@ def run(root, action, label):
                 status = subprocess.check_output(["squeue", "-h", "-j", job, "-o", "%T"], text=True).strip()
                 if not status:
                     raise RuntimeError("Pilot exited before readiness")
-                if status == "RUNNING":
-                    check = subprocess.run(["srun", "--overlap", "--jobid", job, "-n1", "curl", "-fsS",
-                        "--max-time", "3", f"http://127.0.0.1:{port}/api/health"], capture_output=True)
-                    if check.returncode == 0 and json.loads(check.stdout).get("release") == main.name:
-                        break
+                if status == "RUNNING" and pilot_health_ok(job, port, main.name):
+                    break
                 time.sleep(5)
             else:
                 raise RuntimeError("Pilot readiness timed out")

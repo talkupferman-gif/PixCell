@@ -18,18 +18,18 @@ PixCell is the lab's astrocyte and microglia annotation and segmentation platfor
 
 These gates are mandatory when the work matches:
 
-- **Before any commit proposal or `git push origin main`:** load and run `pixcell-qa-review`.
+- **Before any commit proposal or `git push origin main`:** load and run `pixcell-qa-review` (targeted tests for the diff — not a full-suite promote gate).
 - **Any ELSC / Slurm / live-path / SSH cluster work:** load `pixcell-cluster`.
 - **Any upload/sync into cluster `development/` or official promote/rollback:** load `pixcell-release`.
 
 ## Official Code-to-Cluster Workflow (GitHub-First)
 
 1. Edit and test locally in this repository.
-2. Run `pixcell-qa-review` on the `git diff` and required tests.
+2. Run `pixcell-qa-review` on the `git diff` and **targeted** tests for touched subsystems.
 3. **Hard stop:** get explicit user approval before `git push origin main`. Default finish behavior is to **stop and wait** — never auto-push or auto-promote.
 4. **Upload / sync** (building copy only): pull GitHub `main` into cluster `development/` for **app trees only** (`platform/`, `astroseg/`, `tools/`, `docs/`, plus app root files such as `README.md` / `LAYOUT.md`). Do **not** treat `.cursor/skills/`, `AGENTS.md`, or `launcher/` as part of upload (`launcher/` ships only via `main/launcher/PixCell-Installer.zip`).
-5. Stage and verify in `development/staging/` (including `platform/scripts/verify_six_folders.py`).
-6. **Official version update:** **Hard stop** — get explicit approval from **Segev or Tal** before running `platform/scripts/promote_to_main.py`. That is what `pixcell-release` owns.
+5. Lab assesses the building copy in `development/` (and `development/staging/` as needed). That human/Development testing **is** the promote gate — do **not** re-run hundreds of pytest cases when asked to promote.
+6. **Official version update:** **Hard stop** — get explicit approval from **Segev or Tal**, then run a **clean** `platform/scripts/promote_to_main.py` on a **compute node** via `sbatch` / `submit_job.py` (never a long promote loop on LoginServer). Snapshot under `versions/`, install `development/platform` as live `main/platform`, restart pilot. Owned by `pixcell-release` + `pixcell-cluster` (leases, `habib-lab` perms). No full-suite re-test.
 7. Verify live service health (`/api/health`) and read-only SQLite access after promotion.
 
 **Cluster agent rules (version-independent):** On ELSC, live `AGENTS.md` + a `skills/` mirror sit at the **project root** next to the six folders (synced from GitHub `.cursor/skills/`). Edits and syncs for agent rules go **only** there — never into `development/skills/` or `development/AGENTS.md`. Keep the `development/` checkout sparse so `skills/`, `AGENTS.md`, `launcher/`, and `.cursor/` stay absent from the building tree (skills remain in GitHub under `.cursor/skills/`; the Windows zip is updated under `main/launcher/` only).

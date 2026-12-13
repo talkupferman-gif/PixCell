@@ -39,10 +39,9 @@ Cluster `AGENTS.md` + `skills/` are **not** part of upload or promote. Do not co
 
 1. **GitHub-first source of truth:** Never edit live cluster `main/` directly. Every promoted change must be committed and pushed to GitHub `main` first, then pulled into cluster `development/` (`git pull --ff-only` once `development/` tracks `origin/main`). Keep `development/` sparse so `skills/`, `AGENTS.md`, `launcher/`, and `.cursor/` stay out of the building tree; agent-rule updates sync GitHub `.cursor/skills/` → cluster project-root `skills/` plus `AGENTS.md`; Windows installer updates go to `main/launcher/PixCell-Installer.zip` only.
 2. **Release label standard:** Use short, descriptive kebab-case labels (e.g., `tile-grid-update`, `yolo11-adapter`) producing `versions/<YYYY-MM-DD>_<label>/`.
-3. **Staging verification BEFORE promote (`verify_six_folders.py`):**
-   - Require built `platform/frontend/dist/index.html`.
-   - Require `PASS` (or user-accepted `PASS WITH WARNINGS`) from `pixcell-qa-review`.
-   - Run `platform/scripts/verify_six_folders.py` **only against `development/staging/`** (never against live `data/` — the script writes a test mask stroke and explicitly asserts `development/staging`).
+3. **Promote assumes Development was already tested:** When Segev/Tal ask to promote, they have already assessed the `development/` build. **Do not** re-run the full pytest suite or block on hundreds of tests. Clean promote checklist only:
+   - Confirm `development/` matches the intended GitHub commit and `platform/frontend/dist/index.html` exists (group-readable per `pixcell-cluster`).
+   - Optional fast `verify_six_folders.py` against **`development/staging/`** only if something looks structurally wrong — never against live `data/`, and never as a multi-minute substitute for user testing.
    - Keep `development/` browsable: `staging/` is the isolated **data** tree only. Do not leave setup scripts or setup logs in `development/` root (use `data/artifacts/jobs/<label>/` or `_trash/…` per `AGENTS.md`).
 4. **Live verification AFTER promote (strictly read-only):**
    - Confirm `/api/health` responds cleanly on the running pilot job.
@@ -52,20 +51,14 @@ Cluster `AGENTS.md` + `skills/` are **not** part of upload or promote. Do not co
 
 ## Workflow Checklist
 
-- [ ] Confirm `pixcell-qa-review` passed on local changes and full test suite.
-- [ ] **Hard stop:** obtain explicit approval before `git push origin main`.
+- [ ] **Hard stop:** obtain explicit approval before `git push origin main` (QA targeted tests belong there, not at promote time).
 - [ ] **Upload:** pull GitHub `main` into cluster `development/` (only when the user asked to upload/sync; keep sparse excludes for `skills/` + `AGENTS.md` + `launcher/`). Confirm `platform/frontend/dist/index.html` is built; user may open `development/` to inspect app changes vs live.
-- [ ] Run `verify_six_folders.py` against `development/staging/`.
-- [ ] Check active leases (`pixcell-cluster`) and wait for an idle window.
-- [ ] **Hard stop (official version update):** obtain explicit approval from **Segev or Tal** before running `promote_to_main.py promote <label>` (or `rollback <snapshot>`).
-- [ ] Run read-only post-promote health + SQLite project-list check.
+- [ ] Check active leases (`pixcell-cluster`) and wait for an idle window (or clear only the requester's lease when they explicitly asked to promote now).
+- [ ] **Hard stop (official version update):** obtain explicit approval from **Segev or Tal** before running `promote_to_main.py promote <label>` (or `rollback <snapshot>`). Skip full pytest re-runs.
+- [ ] **Run promote on a compute node via `sbatch` / `submit_job.py`** (`elscn.q`, log under `data/artifacts/jobs/<label>/`). **Never** leave a multi-minute promote/health loop on LoginServer — ELSC shares that node. `promote_to_main.py` probes pilot health with `srun --jobid <pilot> --overlap` after clearing `SLURM_*` so the check works from the outer promote job. Stop the live pilot first if the script reports wait-for-pilot (it refuses while `service.job` / clients are active). After success, enforce `habib-lab` group perms on `main/platform` and `versions/<snapshot>/` (`pixcell-cluster`).
+- [ ] Run read-only post-promote health + SQLite project-list check (short SSH only).
 
 ## Mandatory Verification
-
-Before promote (on cluster staging):
-```bash
-ANNOTATOR_CONFIG=<ROOT>/development/staging/config.yaml <ROOT>/current/venv/bin/python <ROOT>/development/platform/scripts/verify_six_folders.py
-```
 
 After promote (read-only live check):
 - Verify `/api/health` on the pilot node and read-only `SELECT count(*) FROM projects` on `data/annotator.db`.

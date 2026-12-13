@@ -44,7 +44,7 @@ description: Coordinates PixCell development by running a guided intake intervie
    - Ask 1-2 short scoping questions (goal, cluster/data impact, or ambiguity).
    - Present the recommended specialist skill(s) as a multi-select choice so the user can confirm which skills apply (Cursor may also discover them from `.cursor/skills/` descriptions).
    - **Always gate these when in scope (hybrid):**
-     - `pixcell-qa-review` before any commit proposal, push, or promotion.
+     - `pixcell-qa-review` before any commit proposal or `git push origin main` (targeted tests; **not** a full-suite re-test when the user only asks to promote already-tested `development/`).
      - `pixcell-cluster` whenever ELSC / Slurm / SSH / live paths are involved.
      - `pixcell-release` whenever the user means upload/sync to `development/` or an official version update (promote/rollback).
 3. **Follow the relevant skills:** Read `.cursor/skills/<skill>/SKILL.md` for every skill in scope.

@@ -11,9 +11,9 @@ description: Independently reviews git diffs and runs PixCell test suites and si
   - `platform/tests/`, `astroseg/tests/`, `tools/lif_conversion/tests/` (review & execution)
   - `platform/scripts/verify_six_folders.py` (staging verification)
   - `platform/scripts/e2e_server.py` (end-to-end test server)
-  - Pre-commit and pre-promote `git diff` review
+  - Pre-commit / pre-push `git diff` review (not a full re-test gate for promote)
   - Future GitHub Actions CI workflows (`.github/workflows/`)
-- **Mandatory gate:** Loaded via `pixcell-lead` / user / skill discovery before any commit proposal or `git push origin main` (hybrid gate in `AGENTS.md`). Remains read-only during review.
+- **Mandatory gate:** Loaded via `pixcell-lead` / user / skill discovery before any commit proposal or `git push origin main` (hybrid gate in `AGENTS.md`). Remains read-only during review. **Do not** re-run the full pytest suite merely because the user asked to promote an already-tested `development/` build — that belongs to `pixcell-release` (clean promote).
 
 ## Out of Scope / Strict Independence
 
@@ -33,35 +33,31 @@ description: Independently reviews git diffs and runs PixCell test suites and si
    - Hardcoded personal SSH usernames, passwords, tokens, or private key paths
    - Legacy path regressions (`runtimes/live` or `/.pilot`)
    - Unintended binary bloat, DB files, or cache junk staged for commit
-4. **Two-tier test requirement:**
-   - **Normal edits:** Run targeted `pytest` suites covering every touched subsystem.
-   - **Before promoting to cluster `main/`:** Run the full test suite (`platform/tests/`, `astroseg/tests/`, `launcher/tests/`, `tools/lif_conversion/tests/`) AND run `platform/scripts/verify_six_folders.py` on **`development/staging/`** (never on live `data/`).
+4. **Two-tier test requirement (push ≠ promote):**
+   - **Normal edits / before commit or `git push origin main`:** Run targeted `pytest` covering every touched subsystem; widen only when the diff spans many domains.
+   - **Promote `development/` → cluster `main/`:** Do **not** re-run hundreds of tests. Lab practice is that Segev/Tal already exercised the Development build before asking to promote. Hand off to `pixcell-release` for the clean promote (dist present, leases idle, `promote_to_main.py`, `versions/` snapshot, post-promote `/api/health`). Optional fast staging check (`verify_six_folders.py` on `development/staging/` only) is owned by release — never block promote waiting on a full suite.
 
 ## Workflow Checklist
 
-- [ ] Confirm this review was requested as the mandatory pre-push / pre-promote gate (or the user named `pixcell-qa-review`).
+- [ ] Confirm this review was requested as the mandatory pre-commit / pre-push gate (or the user named `pixcell-qa-review`).
 - [ ] Inspect `git status` and `git diff`.
 - [ ] Run the PixCell failure-mode audit checklist above (including top-level dir check).
-- [ ] Execute targeted (or full pre-promote) test commands and record exact results.
+- [ ] Execute targeted test commands for the touched subsystems and record exact results.
 - [ ] Emit the verdict using [verdict.template.md](verdict.template.md).
+- [ ] If the user only asked to **promote**, skip this skill's full suite — do not invent a multi-minute pytest gate.
 
 ## Mandatory Verification Commands
 
-Targeted (normal edits):
+Targeted (normal edits / pre-push):
 ```bash
 pytest <touched-test-files>
 ```
 
-Full pre-promote suite:
+Optional broad suite (only when the user asks for a full regression, or a large cross-domain change before push — **not** for promote):
 ```bash
 pytest platform/tests/ astroseg/tests/ launcher/tests/ tools/lif_conversion/tests/
 ```
 
-Plus staging check on cluster before promotion:
-```bash
-ANNOTATOR_CONFIG=<ROOT>/development/staging/config.yaml <ROOT>/current/venv/bin/python <ROOT>/development/platform/scripts/verify_six_folders.py
-```
-
 ## Hard Stops
 
-Block any `git push origin main`, live `data/` write, or `promote_to_main.py` execution whenever the verdict is `BLOCK`. Never imply auto-push or auto-promote after a `PASS` — hand back to the user for explicit approval.
+Block any `git push origin main` or live `data/` write whenever the verdict is `BLOCK`. Never imply auto-push or auto-promote after a `PASS` — hand back to the user for explicit approval. Promote execution is `pixcell-release` + user approval, not a QA full-suite gate.

@@ -87,6 +87,39 @@ function fitRegion(viewer: OpenSeadragon.Viewer, region: Props["region"]) {
   }
 }
 
+/** Keep pan/zoom inside the work tile (or full image). OSD visibilityRatio alone only clamps to the plane. */
+function constrainToWorkRegion(viewer: OpenSeadragon.Viewer, region: Props["region"]) {
+  if (!region) {
+    viewer.viewport.applyConstraints();
+    return;
+  }
+  const vp = viewer.viewport;
+  const home = vp.imageToViewportRectangle(region.x, region.y, region.width, region.height);
+  const bounds = vp.getBounds(true);
+  // Zoomed out past the tile: snap back to a fitted tile view (no outside strip on any side).
+  if (bounds.width > home.width + 1e-9 || bounds.height > home.height + 1e-9) {
+    vp.fitBounds(home, true);
+    return;
+  }
+  const maxX = home.x + home.width - bounds.width;
+  const maxY = home.y + home.height - bounds.height;
+  const x = Math.min(Math.max(bounds.x, home.x), maxX);
+  const y = Math.min(Math.max(bounds.y, home.y), maxY);
+  if (Math.abs(x - bounds.x) > 1e-9 || Math.abs(y - bounds.y) > 1e-9) {
+    vp.fitBounds(new OpenSeadragon.Rect(x, y, bounds.width, bounds.height), true);
+  }
+}
+
+function applyWorkClip(viewer: OpenSeadragon.Viewer, region: Props["region"]) {
+  const item = viewer.world.getItemAt(0) as OpenSeadragon.TiledImage | undefined;
+  if (!item?.setClip) return;
+  if (region) {
+    item.setClip(new OpenSeadragon.Rect(region.x, region.y, region.width, region.height));
+  } else {
+    item.setClip(null);
+  }
+}
+
 export default function AnnotationCanvas(props: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const overlayRef = useRef<HTMLCanvasElement>(null);
@@ -188,6 +221,7 @@ export default function AnnotationCanvas(props: Props) {
       const { region, syncView } = propsRef.current;
       const key = regionKey(region);
       const previous = savedViewport.current;
+      applyWorkClip(viewer, region);
       if (syncView) {
         fitRegion(viewer, syncView);
       } else if (key !== activeRegion.current || !previous) {
@@ -203,6 +237,7 @@ export default function AnnotationCanvas(props: Props) {
           true,
         );
       }
+      constrainToWorkRegion(viewer, region);
       activeRegion.current = key;
     });
     viewer.addHandler("animation", onRedraw);
@@ -423,6 +458,7 @@ export default function AnnotationCanvas(props: Props) {
             );
             panAccum.x = 0;
             panAccum.y = 0;
+            constrainToWorkRegion(viewer, propsRef.current.region);
           });
         }
       }
@@ -441,6 +477,7 @@ export default function AnnotationCanvas(props: Props) {
           panAccum.y = 0;
         }
       }
+      constrainToWorkRegion(viewer, propsRef.current.region);
       viewportBusy = false;
       paintOverlay();
       publishViewport();
@@ -453,7 +490,7 @@ export default function AnnotationCanvas(props: Props) {
         new OpenSeadragon.Point(e.clientX - rect.left, e.clientY - rect.top),
       );
       viewer.viewport.zoomBy(Math.exp(-e.deltaY * 0.001), point);
-      viewer.viewport.applyConstraints();
+      constrainToWorkRegion(viewer, propsRef.current.region);
     };
     canvas.addEventListener("mousedown", panStart);
     window.addEventListener("mousemove", gestureMove);
@@ -1009,7 +1046,9 @@ export default function AnnotationCanvas(props: Props) {
   useEffect(() => {
     const viewer = viewerRef.current;
     if (viewer?.isOpen() && workRegionKey !== activeRegion.current) {
+      applyWorkClip(viewer, propsRef.current.region);
       fitRegion(viewer, propsRef.current.region);
+      constrainToWorkRegion(viewer, propsRef.current.region);
       activeRegion.current = workRegionKey;
     }
   }, [workRegionKey]);

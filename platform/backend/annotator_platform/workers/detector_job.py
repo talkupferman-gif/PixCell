@@ -6,8 +6,12 @@ import json
 import sys
 import traceback
 from pathlib import Path
+from types import SimpleNamespace
 
-import openslide
+try:
+    import openslide
+except Exception:  # pragma: no cover - Windows CI without OpenSlide DLLs
+    openslide = SimpleNamespace(OpenSlide=None)
 
 # The whole-cell families re-run this script inside their own runtime interpreter,
 # which has no installed copy of the platform; resolve it from this release tree.
@@ -40,13 +44,11 @@ def reviewed_windows(tile):
 
 
 def load_family(family, runtime, checkpoint):
-    if family in WHOLE_CELL:
-        from whole_cell import load_detector
+    if family not in WHOLE_CELL:
+        raise ValueError(f"Unknown detector family {family!r}")
+    from whole_cell import load_detector
 
-        return load_detector(family, runtime, checkpoint)
-    from cellfinder import FAMILIES, REVISION, PREPROCESS
-
-    return FAMILIES[family](runtime, checkpoint), REVISION, PREPROCESS
+    return load_detector(family, runtime, checkpoint)
 
 
 def run(directory):

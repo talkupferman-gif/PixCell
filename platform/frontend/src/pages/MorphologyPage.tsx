@@ -21,6 +21,7 @@ type CellSet = {
   crop_size: number;
   planes: string[];
   masks?: Record<string, boolean>;
+  has_mask?: boolean;
   quality_rating?: number | null;
   updated_at?: string;
 };
@@ -30,6 +31,35 @@ type CellSet = {
  * left-drag pan, scroll zoom, right-click closed loops for draw/erase.
  */
 const natural = new Intl.Collator(undefined, {numeric:true, sensitivity:"base"}).compare;
+
+function groupCellsByStackAndTile(cells: CellSet[]) {
+  const stacks = new Map<string, { key: string; title: string; cells: CellSet[]; tiles: Map<string, { key: string; title: string; cells: CellSet[] }> }>();
+  for (const cell of cells) {
+    const stackKey = cell.source_stack_id || cell.stack_name || cell.source_file || "imported";
+    const stackTitle = cell.stack_name || (cell.source_file ? cell.source_file.split(/[/\\]/).pop() || cell.source_file : "Imported cells");
+    let stack = stacks.get(stackKey);
+    if (!stack) {
+      stack = { key: stackKey, title: stackTitle, cells: [], tiles: new Map() };
+      stacks.set(stackKey, stack);
+    }
+    stack.cells.push(cell);
+    const tileKey = cell.tile_xy ? `${cell.tile_xy[0]},${cell.tile_xy[1]}` : cell.source_file || "no-tile";
+    const tileTitle = cell.tile_xy ? `Tile ${cell.tile_xy[0]}, ${cell.tile_xy[1]}` : "No Part-1 tile";
+    let tile = stack.tiles.get(tileKey);
+    if (!tile) {
+      tile = { key: tileKey, title: tileTitle, cells: [] };
+      stack.tiles.set(tileKey, tile);
+    }
+    tile.cells.push(cell);
+  }
+  return Array.from(stacks.values())
+    .sort((a, b) => natural(a.title, b.title))
+    .map(stack => ({
+      ...stack,
+      tiles: Array.from(stack.tiles.values()).sort((a, b) => natural(a.title, b.title)),
+    }));
+}
+
 export default function MorphologyPage() {
   const { projectId } = useParams();
   const [search, setSearch] = useSearchParams();
@@ -91,10 +121,10 @@ export default function MorphologyPage() {
       event.preventDefault();
       (key === "z" ? undo : redo)?.();
     } else if (!event.ctrlKey && !event.metaKey && !event.altKey) {
-      if (key === "escape") ruler.clear();
+      if (key === "escape") ruler.deactivate();
       if (key === "x") setShowMask(v => !v);
       if (ready && (key === "d" || key === "e")) {
-        ruler.setActive(false);
+        ruler.deactivate();
         setTool(key === "d" ? "draw" : "erase");
       }
     }
@@ -322,7 +352,7 @@ export default function MorphologyPage() {
               type="button"
               className={!ruler.active && tool === "draw" ? "active" : ""}
               disabled={cell.complete || busy}
-              onClick={() => {ruler.setActive(false); setTool("draw");}}
+              onClick={() => {ruler.deactivate(); setTool("draw");}}
             >
               Draw
             </button>
@@ -330,7 +360,7 @@ export default function MorphologyPage() {
               type="button"
               className={!ruler.active && tool === "erase" ? "active" : ""}
               disabled={cell.complete || busy}
-              onClick={() => {ruler.setActive(false); setTool("erase");}}
+              onClick={() => {ruler.deactivate(); setTool("erase");}}
             >
               Erase
             </button>
@@ -364,8 +394,8 @@ export default function MorphologyPage() {
           </div>
 
           <EditorTools ruler={ruler} path={cell.meta?.planes[planeKey] && cell.path + "/" + cell.meta.planes[planeKey]}
-            size={"Mask area: " + area.toLocaleString() + " px²"} editable={editable} undo={cell.source_stack_id ? undefined : undo} redo={cell.source_stack_id ? undefined : redo}
-            help="D draws · E erases · X toggles mask · Ctrl+click a painted pixel to delete the whole plane mask · Ctrl+Z / Ctrl+Y undo / redo."/>
+            size={"Mask area: " + area.toLocaleString() + " px²"} editable={editable} undo={undo} redo={redo}
+            help="D draws · E erases · X toggles mask · Ctrl+click a painted pixel to delete the whole plane mask · Ctrl+Z / Ctrl+Y undo / redo. Stack History (when present) is separate from mask stroke undo."/>
           <div className="cascade-view">
             <AnnotationCanvas
               key={`${activeId}:${planeKey}`}
@@ -422,17 +452,41 @@ export default function MorphologyPage() {
           Cell folders ({cells.filter((c) => c.complete).length}/{cells.length} complete)
         </h3>
         <div className="cell-folders">
-          {Array.from(new Set(cells.map(c => c.source_file))).sort(natural).map(path => {
-            const rows = cells.filter(c => c.source_file === path).sort((a,b) => natural(a.label,b.label) || natural(a.id,b.id));
-            return <details key={path}><summary title={path}>{path.split("/").pop()} · {rows.filter(c => c.complete).length} of {rows.length} complete</summary>
-              {[false,true].map(done => {
-                const section = rows.filter(c => c.complete === done);
-                return section.length > 0 && <section key={String(done)}><h3>{done ? "Completed" : "Unfinished"}</h3>
-                  {section.map(c => <button key={c.id} className={done ? "completed-cell" : ""}
-                    onClick={() => setActiveId(c.id)}>{c.label || c.id} · {c.plane_count} planes
-                    {c.quality_rating != null && " · Q" + c.quality_rating}{done && " · ✓ Complete"}</button>)}</section>;
-              })}</details>;
-          })}
+          {groupCellsByStackAndTile(cells).map(stack => (
+            <details key={stack.key} open>
+              <summary title={stack.title}>
+                {stack.title} · {stack.cells.filter(c => c.complete).length} of {stack.cells.length} complete
+              </summary>
+              {stack.tiles.map(tile => (
+                <details key={tile.key} open={stack.tiles.length <= 8}>
+                  <summary>
+                    {tile.title} · {tile.cells.filter(c => c.complete).length} of {tile.cells.length} complete
+                  </summary>
+                  {[false, true].map(done => {
+                    const section = tile.cells.filter(c => c.complete === done)
+                      .sort((a, b) => natural(a.label, b.label) || natural(a.id, b.id));
+                    return section.length > 0 && (
+                      <section key={String(done)}>
+                        <h3>{done ? "Completed" : "Unfinished"}</h3>
+                        {section.map(c => (
+                          <button
+                            key={c.id}
+                            className={done ? "completed-cell" : ""}
+                            onClick={() => setActiveId(c.id)}
+                          >
+                            {c.label || c.id} · {c.plane_count} planes
+                            {(c.has_mask || Object.values(c.masks || {}).some(Boolean)) && " · mask"}
+                            {c.quality_rating != null && " · Q" + c.quality_rating}
+                            {done && " · ✓ Complete"}
+                          </button>
+                        ))}
+                      </section>
+                    );
+                  })}
+                </details>
+              ))}
+            </details>
+          ))}
           {!cells.length && (
             <p className="help">Completing a box tile creates a folder for each saved cell. <Link to={`/projects/${projectId}?view=boxes`}>Annotate Boxes</Link></p>
           )}

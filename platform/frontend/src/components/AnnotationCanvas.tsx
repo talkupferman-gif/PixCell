@@ -333,8 +333,14 @@ export default function AnnotationCanvas(props: Props) {
         }
         return;
       }
+      // Draw-box mode uses plain left-drag even with editorControls; select still needs Shift.
+      const boxDraw =
+        current.mode === "box" && !current.measuring && !e.ctrlKey;
+      const selectEdit =
+        current.mode === "select" &&
+        (!current.editorControls || (e.shiftKey && !e.ctrlKey && !current.measuring));
       if (
-        (!current.editorControls || (e.shiftKey && !e.ctrlKey && !current.measuring)) &&
+        (boxDraw || selectEdit) &&
         e.button === 0 &&
         !current.readOnly &&
         (current.mode === "box" || current.mode === "select")

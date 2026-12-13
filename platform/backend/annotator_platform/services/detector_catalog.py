@@ -8,8 +8,6 @@ It must stay free of heavy imports: the worker imports it before it re-executes
 itself inside the detector runtime environment.
 """
 
-FAMILY = "cellfinder-v1.2"
-
 # family id -> (display name of the seed checkpoint, seed filename in whole-cell-v1/)
 PRETRAINED = {
     "bbbc-yolov5": ("YOLOv5 · GFAP astrocytes (BBBC042)", "bbbc.pt"),
@@ -18,14 +16,13 @@ PRETRAINED = {
     "rfdetr-small": ("RF-DETR Small · COCO seed (fine-tunable)", "rf-detr-small.pth"),
 }
 WHOLE_CELL = set(PRETRAINED)
-DETECTOR_ARCHITECTURES = WHOLE_CELL | {FAMILY}
+DETECTOR_ARCHITECTURES = WHOLE_CELL
 
 # Every family accepted by the run/train API, in UI order.
-ALL_FAMILIES = (FAMILY, *PRETRAINED)
+ALL_FAMILIES = tuple(PRETRAINED)
 
 # Short family names for selectors and job lists.
 LABELS = {
-    FAMILY: "CellFinder v1.2",
     "bbbc-yolov5": "YOLOv5 (BBBC042 astrocytes)",
     "yolo11": "YOLO11",
     "rtdetr": "RT-DETR",
@@ -42,8 +39,10 @@ CHECKPOINT_NAMES = {
     "rtdetr": "rtdetr.pt",
     "rfdetr-small": "rfdetr.pth",
 }
-DEFAULT_CHECKPOINT_NAME = "cellfinder.pt"
 
 
 def checkpoint_name(family: str) -> str:
-    return CHECKPOINT_NAMES.get(family, DEFAULT_CHECKPOINT_NAME)
+    try:
+        return CHECKPOINT_NAMES[family]
+    except KeyError as exc:
+        raise ValueError(f"Unknown detector family {family!r}") from exc

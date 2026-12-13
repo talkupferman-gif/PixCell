@@ -25,7 +25,7 @@ export default function WorkspacePage() {
   const [drawingRegion, setDrawingRegion] = useState(false);
   const [presence, setPresence] = useState<any[]>([]);
   const [view,setView]=useState<any>(null);
-  const [modelCells,setModelCells]=useState<any[]>([]),[showSuggestions,setShowSuggestions]=useState(false);
+  const [modelCells,setModelCells]=useState<any[]>([]),[showSuggestions,setShowSuggestions]=useState(true);
 
   const [error, setError] = useState("");
   const [coverageKind,setCoverageKind]=useState("fully_annotated");

@@ -2,15 +2,16 @@
 
 import json
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import Integer, func, select
 from sqlalchemy.orm import Session
-from annotator_platform.db.models import Job, ProjectMember, Role, SourceStack, User
+from annotator_platform.db.models import Job, Project, ProjectMember, Role, SourceStack, User
 from annotator_platform.db.simple_flow import DetectionTile, StackTrash
 from annotator_platform.db.session import get_db
 from annotator_platform.services.auth import get_current_user
 from annotator_platform.services.jobs import refresh_job_status
 from annotator_platform.services.locking import stack_lock
+from annotator_platform.services.project_delete import hard_delete_project
 from .routes import authorize_request
 
 router = APIRouter(dependencies=[Depends(authorize_request)])
@@ -46,8 +47,14 @@ def project_stack_state(db, project, user):
         .group_by(DetectionTile.stack_id)
     ).all()
     manager = can_manage(db, project.id, user)
+    role = db.scalar(
+        select(ProjectMember.role).where(
+            ProjectMember.project_id == project.id, ProjectMember.user_id == user.id
+        )
+    )
     return dict(
         can_manage_stacks=manager,
+        can_delete_project=role == Role.owner,
         trash_ids=[r.id for r in records],
         trash=[dict(id=r.id, name=r.name, at=r.trashed_at) for r in records]
         if manager
@@ -134,3 +141,46 @@ def restore(
             db.delete(row)
             db.commit()
     return {"restored": True}
+
+
+class DeleteProjectIn(BaseModel):
+    confirm_name: str = Field(min_length=1)
+
+
+@router.delete("/projects/{project_id}")
+def delete_project(
+    project_id: str,
+    body: DeleteProjectIn,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Hard-delete a project. Owner-only. Quarantines storage artifacts under `_trash/`."""
+    role = db.scalar(
+        select(ProjectMember.role).where(
+            ProjectMember.project_id == project_id, ProjectMember.user_id == user.id
+        )
+    )
+    if role != Role.owner:
+        raise HTTPException(403, "Only the project owner can permanently delete a project")
+    project = db.get(Project, project_id)
+    if not project:
+        raise HTTPException(404, "Project not found")
+    if body.confirm_name.strip() != project.name:
+        raise HTTPException(422, "Type the exact project name to confirm deletion")
+    active = db.scalars(
+        select(Job).where(
+            Job.project_id == project_id,
+            Job.status.in_(["waiting", "queued", "running"]),
+        )
+    ).all()
+    blocking = []
+    for job in active:
+        current = refresh_job_status(db, job)
+        if current.status in ("waiting", "queued", "running"):
+            blocking.append(dict(id=current.id, status=current.status, kind=current.kind))
+    if blocking:
+        raise HTTPException(
+            409,
+            "Active jobs are using this project. Cancel or wait for them on the Jobs page first.",
+        )
+    return hard_delete_project(db, project)

@@ -1,9 +1,10 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../lib/api";
 
 export default function ProjectPage() {
   const { projectId } = useParams();
+  const navigate = useNavigate();
   const [project, setProject] = useState<any>(null);
   const [files, setFiles] = useState<any[]>([]);
   const [selected, setSelected] = useState<string[]>([]);
@@ -19,7 +20,10 @@ export default function ProjectPage() {
   const [candidate,setCandidate]=useState<any>(null);
   const [jobs,setJobs]=useState<any[]|null>(null);
   const [busy,setBusy]=useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [confirmName, setConfirmName] = useState("");
   const dialog=useRef<HTMLDialogElement>(null);
+  const deleteDialog=useRef<HTMLDialogElement>(null);
   useEffect(()=>{
     if(!candidate)return;
     let current=true;
@@ -30,12 +34,33 @@ export default function ProjectPage() {
       .then(rows=>{if(current)setJobs(rows);}).catch(e=>{if(current)setError(e.message);});
     return ()=>{current=false;};
   },[candidate,projectId]);
+  useEffect(() => {
+    if (!deleteOpen) return;
+    deleteDialog.current?.showModal();
+    setConfirmName("");
+  }, [deleteOpen]);
   async function change(id:string, action:"restore"|"trash"){
     setBusy(true);
     try {
       await api(`/api/projects/${projectId}/stack-management/${action}`,{method:"POST",body:JSON.stringify({target_id:id})});
       setCandidate(null);setError("");await refresh();
     }catch(e:any){setError(e.message);}finally{setBusy(false);}
+  }
+  async function deleteProject() {
+    if (!project) return;
+    setBusy(true);
+    try {
+      await api(`/api/projects/${projectId}`, {
+        method: "DELETE",
+        body: JSON.stringify({ confirm_name: confirmName }),
+      });
+      setDeleteOpen(false);
+      navigate("/");
+    } catch (e: any) {
+      setError(e.message);
+    } finally {
+      setBusy(false);
+    }
   }
   async function refresh() {
     const p = await api(`/api/projects/${projectId}`);
@@ -174,6 +199,19 @@ export default function ProjectPage() {
         </form>
         {settingsStatus && <p className="help">{settingsStatus}</p>}</details>
       <div className="tool-links"><Link to={home+"/train"}>Train models</Link><Link to={home+"/jobs"}>Jobs &amp; models</Link></div>
+      {project.can_delete_project && (
+        <details>
+          <summary>Delete project</summary>
+          <p className="help">
+            Removes this project from the catalog after a verified SQLite backup under <code>backups/</code>,
+            and quarantines working files under <code>_trash/</code> (never permanent wipe).
+            Original SVS/source slides under permitted roots are never moved or deleted.
+          </p>
+          <button className="danger" type="button" disabled={busy} onClick={() => { setError(""); setDeleteOpen(true); }}>
+            Delete project permanently…
+          </button>
+        </details>
+      )}
     </details></>}
     {candidate&&<dialog ref={dialog} onCancel={()=>setCandidate(null)} aria-labelledby="trash-title">
       <h2 id="trash-title">Move {candidate.name} to trash?</h2><p>Its boxes and linked cells will disappear from annotation views. The original SVS files stay on disk. Restore the stack from Project tools → Manage stacks → Trash.</p>
@@ -181,5 +219,37 @@ export default function ProjectPage() {
       {error&&<p role="alert">{error}</p>}<button disabled={busy} onClick={()=>setCandidate(null)}>Cancel</button>
       <button className="danger" disabled={busy||jobs===null||jobs.length>0} onClick={()=>change(candidate.id,"trash")}>Move to trash</button>
     </dialog>}
+    {deleteOpen && project && (
+      <dialog
+        ref={deleteDialog}
+        onCancel={() => setDeleteOpen(false)}
+        aria-labelledby="delete-project-title"
+      >
+        <h2 id="delete-project-title">Delete {project.name} permanently?</h2>
+        <p>
+          This cannot be undone from the app. Working annotation data is quarantined under storage <code>_trash/</code>.
+          Type the project name to confirm.
+        </p>
+        <label>
+          Project name
+          <input
+            value={confirmName}
+            onChange={(e) => setConfirmName(e.target.value)}
+            placeholder={project.name}
+            autoComplete="off"
+          />
+        </label>
+        {error && <p role="alert">{error}</p>}
+        <button type="button" disabled={busy} onClick={() => setDeleteOpen(false)}>Cancel</button>
+        <button
+          className="danger"
+          type="button"
+          disabled={busy || confirmName.trim() !== project.name}
+          onClick={() => void deleteProject()}
+        >
+          Delete permanently
+        </button>
+      </dialog>
+    )}
   </main>;
 }

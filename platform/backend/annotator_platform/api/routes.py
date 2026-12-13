@@ -181,7 +181,7 @@ async def authorize_request(request: Request, db: Session = Depends(get_db)):
 
         await run_in_threadpool(track, db, user.id)
 
-
+    
 GUEST_READ_ROUTES = {
     "/auth/me", "/projects", "/projects/{project_id}",
     "/stacks/{stack_id}", "/planes/{plane_id}/info", "/planes/{plane_id}/tile",
@@ -207,7 +207,6 @@ MANAGER_ROUTES = {
     ("POST", "/projects/{project_id}/jobs/train"),
     ("POST", "/projects/{project_id}/jobs/predict"),
     ("POST", "/jobs/{job_id}/cancel"),
-    ("POST", "/projects/{project_id}/box-detectors"),
     ("POST", "/projects/{project_id}/box-detectors/train"),
     ("POST", "/detection-tiles/{tile_id}/detector-runs"),
     ("POST", "/detection-tiles/{tile_id}/detector-runs/{job_id}/retry"),
@@ -217,6 +216,7 @@ MANAGER_ROUTES = {
     ("POST", "/stacks/{stack_id}/detector-runs/{job_id}/undo-commit"),
     ("DELETE", "/stacks/{stack_id}/detector-runs/{job_id}"),
     ("DELETE", "/projects/{project_id}/box-detectors/{model_id}"),
+    ("DELETE", "/projects/{project_id}"),
     ("POST", "/projects/{project_id}/cascade/datasets"),
     ("POST", "/projects/{project_id}/cascade/jobs"),
     ("POST", "/projects/{project_id}/datasets/prepare"),

@@ -392,14 +392,56 @@ def list_cell_sets(
         .where(CellSet.project_id == project_id, CellSet.source_stack_id.is_(None) | CellSet.source_stack_id.not_in(select(StackTrash.stack_id)))
         .order_by(CellSet.created_at.desc())
     ).all()
-    sources = dict(db.execute(
-        select(DetectionTile.id, StackPlane.absolute_path)
+    tile_rows = db.execute(
+        select(
+            DetectionTile.id,
+            DetectionTile.col,
+            DetectionTile.row,
+            StackPlane.absolute_path,
+            SourceStack.id,
+            SourceStack.name,
+        )
         .join(StackPlane, StackPlane.id == DetectionTile.plane_id)
         .join(SourceStack, SourceStack.id == DetectionTile.stack_id)
         .where(SourceStack.project_id == project_id)
-    ).all())
-    return [{**_cell_dict(row), "source_file": sources.get(row.source_tile_id) or row.path}
-            for row in rows]
+    ).all()
+    tiles = {
+        tile_id: dict(
+            source_file=path,
+            tile_xy=[col, row],
+            stack_id=stack_id,
+            stack_name=stack_name,
+        )
+        for tile_id, col, row, path, stack_id, stack_name in tile_rows
+    }
+    stacks = {
+        stack.id: stack.name
+        for stack in db.scalars(
+            select(SourceStack).where(SourceStack.project_id == project_id)
+        ).all()
+    }
+    result = []
+    for row in rows:
+        info = tiles.get(row.source_tile_id or "")
+        meta = json.loads(row.meta_json or "{}")
+        mask_dir = Path(row.path) / "mask"
+        has_mask = False
+        if mask_dir.is_dir():
+            has_mask = any(
+                (mask_dir / f"{key}.png").is_file()
+                for key in (meta.get("planes") or {})
+            ) or any(mask_dir.glob("*.png"))
+        result.append(
+            {
+                **_cell_dict(row),
+                "source_file": (info or {}).get("source_file") or row.path,
+                "tile_xy": (info or {}).get("tile_xy"),
+                "stack_name": (info or {}).get("stack_name")
+                or stacks.get(row.source_stack_id or ""),
+                "has_mask": has_mask,
+            }
+        )
+    return result
 
 
 class ImportCellSet(BaseModel):

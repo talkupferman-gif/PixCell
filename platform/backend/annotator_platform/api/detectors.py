@@ -37,7 +37,6 @@ from annotator_platform.services.detector_catalog import (
     ALL_FAMILIES,
     COCO_SEEDS,
     DETECTOR_ARCHITECTURES,
-    FAMILY,
     LABELS,
     PRETRAINED,
     WHOLE_CELL,
@@ -74,8 +73,6 @@ def bind_runtime(config):
     family = config.get("family")
     if family in WHOLE_CELL:
         config.update(runtime=str(runtime_root / "whole-cell-v1"), family=family)
-    elif family == FAMILY or family is None:
-        config.update(runtime=str(runtime_root / "runtime-v12"), family=FAMILY)
     else:
         raise HTTPException(422, f"Unknown detector family {family!r}")
     return config
@@ -127,10 +124,7 @@ def family_listing():
                 id=family,
                 label=LABELS[family],
                 coco_seed=family in COCO_SEEDS,
-                # None: the family ships no seed (register a checkpoint instead).
-                seed_installed=None
-                if not seed
-                else bool(runtime and pretrained_digest(runtime, seed[1])),
+                seed_installed=bool(runtime and seed and pretrained_digest(runtime, seed[1])),
             )
         )
     return rows
@@ -171,14 +165,6 @@ def registry(project_id: str, db: Session = Depends(get_db)):
             )
             for m in models
         ],
-        files=[
-            str(p.relative_to(root()))
-            for pattern in ("*.pt", "uploads/**/*.pt", "runtime-v12/cellsam_v1.2/*.pt")
-            for p in sorted(root().glob(pattern))
-            if p.resolve().is_relative_to(root()) and p.is_file()
-        ]
-        if get_settings().astroseg.detector_model_root
-        else [],
     )
 
 
@@ -232,31 +218,6 @@ def delete_detector(
     model.metrics_json = json.dumps({**json.loads(model.metrics_json or "{}"), "deleted": True})
     db.commit()
     return dict(**out, name=model.name)
-
-
-class Registration(BaseModel):
-    checkpoint: str
-    name: str = Field(min_length=1, max_length=200)
-    family: Literal["cellfinder-v1.2"] = FAMILY
-
-
-@router.post("/projects/{project_id}/box-detectors")
-def register(
-    project_id: str,
-    body: Registration,
-    db: Session = Depends(get_db),
-    user: User = Depends(get_current_user),
-):
-    path = (root() / body.checkpoint).resolve()
-    if not path.is_relative_to(root()) or path.suffix != ".pt" or not path.is_file():
-        raise HTTPException(422, "Choose a checkpoint within the detector model folder")
-    return submit(
-        db,
-        project_id,
-        user,
-        dict(action="register", name=body.name, checkpoint=str(path), family=body.family),
-        "train",
-    )
 
 
 DetectorFamily = Literal[ALL_FAMILIES]

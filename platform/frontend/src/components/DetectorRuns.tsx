@@ -24,10 +24,20 @@ export function DetectorRuns({ stack, tile, version, complete, runs, onOverlay, 
   const [outcome, setOutcome] = useState("");
   const finished = runs.filter((r) => r.status === "completed");
   const chosen = finished.find((r) => r.id === run);
+  const finishedKey = finished.map((r) => `${r.id}:${r.created_at || ""}`).join("|");
 
   useEffect(() => {
     if (run && !chosen) setRun("");
   }, [run, chosen]);
+
+  // Reopening a tile should show the latest completed model run, not hide overlays by default.
+  useEffect(() => {
+    if (run || !finished.length) return;
+    const latest = [...finished].sort((a, b) =>
+      String(b.created_at || "").localeCompare(String(a.created_at || "")),
+    )[0];
+    if (latest) setRun(latest.id);
+  }, [tile, run, finishedKey]);
 
   useEffect(() => {
     let active = true;

@@ -17,7 +17,7 @@ export default function JobsPage() {
   async function submit(path:string,body:any){try{setError('');await api(path,{method:'POST',body:JSON.stringify(body)});await refresh();}catch(e:any){setError(e.message||String(e));}}
   const [unlabeled,setUnlabeled]=useState(''),[parent,setParent]=useState(''),[epochs,setEpochs]=useState(100),[width,setWidth]=useState(24),[queries,setQueries]=useState(32);
 
-  const volumeModels = models.filter(m=>m.checkpoint_format==="astroseg-volume-v1" && !["cellfinder-v1.2","bbbc-yolov5","yolo11","rtdetr","rfdetr-small"].includes(m.architecture));
+  const volumeModels = models.filter(m=>m.checkpoint_format==="astroseg-volume-v1" && !["bbbc-yolov5","yolo11","rtdetr","rfdetr-small"].includes(m.architecture));
   async function refresh() {
     setJobs(await api(`/api/projects/${projectId}/jobs`));
     setModels(await api(`/api/projects/${projectId}/models`));

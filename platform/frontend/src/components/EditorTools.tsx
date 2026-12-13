@@ -6,8 +6,15 @@ export function useRuler(scope: string) {
   const [active, setActive] = useState(false);
   const [points, setPoints] = useState<PixelPoint[]>([]);
   const clear = () => setPoints([]);
-  useEffect(() => { clear(); setActive(false); }, [scope]);
-  return { active, setActive, points, clear,
+  const deactivate = () => { clear(); setActive(false); };
+  useEffect(() => { deactivate(); }, [scope]);
+  useEffect(() => {
+    if (points.length < 2) return;
+    // Keep the measurement readout briefly, then remove the overlay so it does not stick.
+    const timer = window.setTimeout(() => deactivate(), 1200);
+    return () => window.clearTimeout(timer);
+  }, [points]);
+  return { active, setActive, points, clear, deactivate,
     add: (point: PixelPoint) => setPoints(old => old.length === 1 ? [...old, point] : [point]) };
 }
 
@@ -50,7 +57,7 @@ export function EditorTools({ruler, path, bounds, size, undo, redo, editable, he
   const dy = a && b ? Math.abs(a.y-b.y) : 0;
   return <div className="toolbar editor-tools">
     <button aria-pressed={ruler.active} className={ruler.active ? "active" : ""}
-      onClick={() => ruler.setActive(!ruler.active)}>Ruler</button>
+      onClick={() => ruler.active ? ruler.deactivate() : ruler.setActive(true)}>Ruler</button>
     {ruler.active && !b && <span>{a ? "Click the endpoint" : "Click the first point"}</span>}
     {b && <output>{Math.hypot(dx, dy).toFixed(1)} px · horizontal {dx.toFixed(1)} px · vertical {dy.toFixed(1)} px</output>}
     {a && <button onClick={ruler.clear}>Clear ruler</button>}

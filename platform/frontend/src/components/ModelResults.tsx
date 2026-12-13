@@ -56,10 +56,7 @@ export function ModelResults({
   onError: (message: string) => void;
 }) {
   const [models, setModels] = useState<Model[]>([]);
-  const [files, setFiles] = useState<string[]>([]);
   const [model, setModel] = useState("");
-  const [file, setFile] = useState("");
-  const [name, setName] = useState("");
   const [runs, setRuns] = useState<Run[]>([]);
   const [runId, setRunId] = useState("");
   const [threshold, setThreshold] = useState(0.4);
@@ -79,7 +76,6 @@ export function ModelResults({
     api(`/api/projects/${project}/box-detectors`)
       .then((c) => {
         setModels(c.models);
-        setFiles(c.files ?? []);
         setModel((current) => (c.models.some((m: Model) => m.id === current) ? current : ""));
       })
       .catch((e) => onError(e.message));
@@ -168,26 +164,6 @@ export function ModelResults({
     }
   }
 
-  async function register() {
-    setWorking(true);
-    setOutcome("");
-    try {
-      const job = await api(`/api/projects/${project}/box-detectors`, {
-        method: "POST",
-        body: JSON.stringify({ checkpoint: file, name: name.trim(), family: "cellfinder-v1.2" }),
-      });
-      if (job.error) throw Error(job.error);
-      setOutcome(`Checking ${name.trim()} (${job.status}). It appears under Detector once it is validated.`);
-      setFile("");
-      setName("");
-      setTimeout(() => setCatalog((n) => n + 1), 30000);
-    } catch (e: any) {
-      onError(e.message);
-    } finally {
-      setWorking(false);
-    }
-  }
-
   async function retry() {
     const first = tiles[0];
     if (!first || !run) return;
@@ -268,23 +244,6 @@ export function ModelResults({
           Delete detector
         </button>
       </div>
-      {files.length > 0 && (
-        <details>
-          <summary>Add a CellFinder checkpoint</summary>
-          <div className="detector-controls">
-            <select aria-label="Cluster checkpoint" value={file} onChange={(e) => setFile(e.target.value)}>
-              <option value="">Choose cluster file</option>
-              {files.map((f) => (
-                <option key={f}>{f}</option>
-              ))}
-            </select>
-            <input aria-label="Version name" placeholder="Version name" value={name} onChange={(e) => setName(e.target.value)} />
-            <button disabled={!file || !name.trim() || working} onClick={() => void register()}>
-              Validate and add
-            </button>
-          </div>
-        </details>
-      )}
       <div className="detector-controls">
         <label>
           Run{" "}

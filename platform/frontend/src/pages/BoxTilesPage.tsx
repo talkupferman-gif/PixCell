@@ -6,7 +6,7 @@ import { DetectorRuns, Overlay, PlaneRun } from "../components/DetectorRuns";
 import { ModelResults } from "../components/ModelResults";
 import { HAND, PROPOSAL_COLOR, Sourced, sourceColors, sourceLabel } from "../lib/boxSources";
 
-import { EditorTools, useRuler, useEditorKeys } from "../components/EditorTools";
+import { EditorTools, useHistory, useRuler, useEditorKeys } from "../components/EditorTools";
 
 type Box = Sourced & { id: string; xyxy: number[]; target_xy?: number[]; deleted?: boolean };
 type NeighborBox = Box & { owner: string };
@@ -132,11 +132,30 @@ export default function BoxTilesPage() {
   );
 
   const ruler = useRuler(activeId || "");
+  const history = useHistory<Box[]>((activeId || "") + String(tile?.complete));
   const [imagePath, setImagePath] = useState("");
   const editable = !!tile && !tile.complete && !isGuest();
+  async function restore(direction:"undo"|"redo") {
+    if (!editable || busy || !tile) return;
+    const rows = direction === "undo" ? history.past : history.future;
+    if (!rows.length) return;
+    setBusy(true);
+    try {
+      await saveBoxes(rows[rows.length-1], tile.version, direction);
+      setSelected(""); setReviewing(null); setEditBox(""); setTool("select");
+      setStatus("Boxes saved");
+    } catch (err:any) { setError(err.message); }
+    finally { setBusy(false); }
+  }
+  const undo = editable && !busy && history.past.length ? () => void restore("undo") : undefined;
+  const redo = editable && !busy && history.future.length ? () => void restore("redo") : undefined;
   useEditorKeys(event => {
     if (!activeId) return;
-    if (event.key === "Escape") ruler.clear();
+    if (event.key === "Escape") ruler.deactivate();
+    if (event.ctrlKey && ["z","y"].includes(event.key.toLowerCase())) {
+      event.preventDefault();
+      (event.key.toLowerCase() === "z" ? undo : redo)?.();
+    }
   });
 
   const selectedBox = boxes.find((b) => b.id === selected);
@@ -206,12 +225,13 @@ export default function BoxTilesPage() {
   );
   const proposal = overlays.find((p) => p.id === selected);
 
-  async function saveBoxes(next: Box[], version: number) {
+  async function saveBoxes(next: Box[], version: number, direction?: "undo" | "redo") {
     if (!tile) return tile;
     const saved = await api<Tile>(`/api/detection-tiles/${tile.id}/boxes`, {
       method: "PUT",
       body: JSON.stringify({ boxes: next, base_version: version }),
     });
+    history.record(boxes, direction);
     setTile(saved);
     setBoxes(saved.boxes.filter((b) => !b.deleted));
     setTiles((prev) => prev.map((t) => (t.id === saved.id ? { ...t, ...saved } : t)));
@@ -416,7 +436,7 @@ export default function BoxTilesPage() {
               onClick={() => {
                 setReviewing(null);
                 setEditBox("");
-                ruler.setActive(false);
+                ruler.deactivate();
                 setTool("box");
               }}
             >
@@ -425,7 +445,7 @@ export default function BoxTilesPage() {
             <button
               type="button"
               className={!ruler.active && tool === "select" ? "active" : ""}
-              onClick={() => {ruler.setActive(false); setTool("select");}}
+              onClick={() => {ruler.deactivate(); setTool("select");}}
             >
               Select / move
             </button>
@@ -438,18 +458,21 @@ export default function BoxTilesPage() {
               onClick={() => {
                 if (!selectedBox || !tile) return;
                 setEditBox(selectedBox.id);
-                ruler.setActive(false);
+                ruler.deactivate();
                 setTool("box");
               }}
             >
               Redraw
             </button>
+            {editBox && <span className="target-hint">Redraw: drag a new rectangle (or right-click opposite corners).</span>}
           </div>
 
           <EditorTools ruler={ruler} path={imagePath} bounds={"Origin (" + tile.x + ", " + tile.y + "), " + tile.width + " × " + tile.height + " px"}
             size={selectedBox ? "Box: " + (selectedBox.xyxy[2]-selectedBox.xyxy[0]) + " × " + (selectedBox.xyxy[3]-selectedBox.xyxy[1]) + " px" : ""}
             editable={editable}
-            help="Right-click opposite box corners or Shift+drag in Draw box. Shift+drag a selected box to move or resize it. Ctrl+click deletes a box · Ctrl+Z / Ctrl+Y undo / redo."/>
+            undo={undo}
+            redo={redo}
+            help="Draw box with left-drag or right-click opposite corners. Shift+drag a selected box to move or resize it. Ctrl+click deletes a box · Ctrl+Z / Ctrl+Y undo / redo."/>
 
           <div className="cascade-view">
             <AnnotationCanvas
@@ -480,7 +503,7 @@ export default function BoxTilesPage() {
               onBoxDrawStart={() => {
                 if (tool !== "box") setEditBox("");
                 setSelected("");
-                ruler.setActive(false);
+                ruler.deactivate();
                 setTool("box");
               }}
               onBoxSelect={(id) => {

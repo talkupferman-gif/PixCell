@@ -63,7 +63,7 @@ def run(family):
         me=request(client,"GET","/auth/me")
         with sqlite3.connect(qa/"qa.db") as db:  # private QA copy only
             db.execute("update project_members set role='owner' where project_id=? and user_id=?",(project,me["id"]))
-        assert client.post("/api"+tile_path(0),json={"model_id":seed["id"],"family":"cellfinder-v1.2"}).status_code==422
+        assert client.post("/api"+tile_path(0),json={"model_id":seed["id"],"family":"yolov9"}).status_code==422
         jobs=[]
         def submit(path,body):
             row=request(client,"POST",path,json=body)

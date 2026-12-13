@@ -27,9 +27,9 @@ WORKERS = Path(__file__).resolve().parents[1] / "backend" / "annotator_platform"
 
 
 def test_catalog_contract_is_consistent():
-    assert catalog.ALL_FAMILIES == (catalog.FAMILY, *catalog.PRETRAINED)
+    assert catalog.ALL_FAMILIES == tuple(catalog.PRETRAINED)
     assert set(WHOLE_CELL_FAMILIES) == catalog.WHOLE_CELL
-    assert catalog.DETECTOR_ARCHITECTURES == catalog.WHOLE_CELL | {catalog.FAMILY}
+    assert catalog.DETECTOR_ARCHITECTURES == catalog.WHOLE_CELL
     assert set(catalog.LABELS) == set(catalog.ALL_FAMILIES)
     assert catalog.COCO_SEEDS == set(NEW_FAMILIES)
     assert set(catalog.CHECKPOINT_NAMES) == catalog.WHOLE_CELL
@@ -40,7 +40,8 @@ def test_each_family_writes_a_distinct_checkpoint_name():
     assert len(set(names)) == len(names)
     assert catalog.checkpoint_name("rfdetr-small").endswith(".pth")
     assert catalog.checkpoint_name("bbbc-yolov5") == "yolov5.pt"
-    assert catalog.checkpoint_name(catalog.FAMILY) == catalog.DEFAULT_CHECKPOINT_NAME
+    with pytest.raises(ValueError):
+        catalog.checkpoint_name("cellfinder-v1.2")
 
 
 def test_api_accepts_exactly_the_catalog_families():
@@ -60,7 +61,12 @@ def test_unknown_family_is_not_silently_given_a_runtime(client, detector_root):
     with pytest.raises(HTTPException) as err:
         detectors.bind_runtime({"family": "yolov9"})
     assert err.value.status_code == 422
-    assert detectors.bind_runtime({})["family"] == catalog.FAMILY
+    with pytest.raises(HTTPException) as missing:
+        detectors.bind_runtime({})
+    assert missing.value.status_code == 422
+    with pytest.raises(HTTPException) as removed:
+        detectors.bind_runtime({"family": "cellfinder-v1.2"})
+    assert removed.value.status_code == 422
 
 
 # --- fixtures ---------------------------------------------------------------------
@@ -80,7 +86,6 @@ def detector_root(client, tmp_path):
         (runtime / filename).write_bytes(data)
         lines.append(f"{hashlib.sha256(data).hexdigest()}  {filename}")
     (runtime / "weights.sha256").write_text("\n".join(lines) + "\n")
-    (root / "cellfinder.pt").write_bytes(b"cellfinder")
     base = cfgmod.get_settings()
     cfgmod.set_settings_override(
         base.model_copy(update={"astroseg": cfgmod.AstroSegCfg(detector_model_root=root)})
@@ -145,8 +150,7 @@ def test_registry_lists_every_whole_cell_family(client, auth_header, detector_ro
     for family in WHOLE_CELL_FAMILIES:
         assert families[family]["seed_installed"] is True
         assert families[family]["coco_seed"] == (family in NEW_FAMILIES)
-    assert families[catalog.FAMILY]["seed_installed"] is None
-    assert "cellfinder.pt" in data["files"]
+    assert "files" not in data
 
 
 def test_registry_reports_missing_seeds_without_a_detector_root(client, auth_header, project):
@@ -230,18 +234,16 @@ def test_run_rejects_an_unknown_family(client, auth_header, detector_root, proje
     assert not submitted
 
 
-def test_registering_a_checkpoint_uses_the_cellfinder_runtime(
+def test_cellfinder_registration_endpoint_is_gone(
     client, auth_header, detector_root, project, submitted
 ):
     response = client.post(
         f"/api/projects/{project.id}/box-detectors",
         headers=auth_header,
-        json={"checkpoint": "cellfinder.pt", "name": "CF"},
+        json={"checkpoint": "yolo11m.pt", "name": "CF"},
     )
-    assert response.status_code == 200, response.text
-    config = submitted[0]["config"]
-    assert config["family"] == catalog.FAMILY
-    assert Path(config["runtime"]) == (detector_root / "runtime-v12").resolve()
+    assert response.status_code == 405
+    assert not submitted
 
 
 # --- fine-tune routing -------------------------------------------------------------

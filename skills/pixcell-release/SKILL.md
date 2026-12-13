@@ -21,11 +21,12 @@ disable-model-invocation: true
 
 | User wording | Meaning | Target |
 |---|---|---|
-| Upload / sync (to cluster) | Pull GitHub `main` into the building checkout | Cluster `development/` |
+| Upload / sync (to cluster) | Pull GitHub `main` into the building **app** checkout | Cluster `development/` (sparse: no `skills/` / `AGENTS.md`) |
 | Official version update / promote | Install accepted build as live app + snapshot | Cluster `main/` + `versions/` |
 | Rollback | Restore a `versions/` snapshot into live `main/` | Cluster `main/` |
+| Agent-rule sync (separate) | Update version-independent agent operating rules | Cluster **project root** `AGENTS.md` + `skills/` only |
 
-Root `AGENTS.md` / `skills/` sync on the cluster is optional rule housekeeping â€” not part of upload or promote unless the user asks for it separately.
+Cluster `AGENTS.md` + `skills/` are **not** part of upload or promote. Do not copy them into `development/`. When the user asks to update agent rules on the cluster, write only to the project-root copies next to the six folders.
 
 ## Out of Scope / Handoffs
 
@@ -37,7 +38,7 @@ Root `AGENTS.md` / `skills/` sync on the cluster is optional rule housekeeping â
 
 ## Non-Negotiable Invariants
 
-1. **GitHub-first source of truth:** Never edit live cluster `main/` directly. Every promoted change must be committed and pushed to GitHub `main` first, then pulled into cluster `development/` (`git pull --ff-only` once `development/` tracks `origin/main`).
+1. **GitHub-first source of truth:** Never edit live cluster `main/` directly. Every promoted change must be committed and pushed to GitHub `main` first, then pulled into cluster `development/` (`git pull --ff-only` once `development/` tracks `origin/main`). Keep `development/` sparse so `skills/` and `AGENTS.md` stay out of the building tree; agent-rule updates go to project-root `AGENTS.md` + `skills/` only.
 2. **Release label standard:** Use short, descriptive kebab-case labels (e.g., `tile-grid-update`, `yolo11-adapter`) producing `versions/<YYYY-MM-DD>_<label>/`.
 3. **Staging verification BEFORE promote (`verify_six_folders.py`):**
    - Require built `platform/frontend/dist/index.html`.
@@ -54,7 +55,7 @@ Root `AGENTS.md` / `skills/` sync on the cluster is optional rule housekeeping â
 
 - [ ] Confirm `pixcell-qa-review` passed on local changes and full test suite.
 - [ ] **Hard stop:** obtain explicit approval before `git push origin main`.
-- [ ] **Upload:** pull GitHub `main` into cluster `development/` (only when the user asked to upload/sync). Confirm `platform/frontend/dist/index.html` is built; user may open `development/` to inspect changes vs live.
+- [ ] **Upload:** pull GitHub `main` into cluster `development/` (only when the user asked to upload/sync; keep sparse excludes for `skills/` + `AGENTS.md`). Confirm `platform/frontend/dist/index.html` is built; user may open `development/` to inspect app changes vs live.
 - [ ] Run `verify_six_folders.py` against `development/staging/`.
 - [ ] Check active leases (`pixcell-cluster`) and wait for an idle window.
 - [ ] **Hard stop (official version update):** obtain explicit approval from **Masha or Tal** before running `promote_to_main.py promote <label>` (or `rollback <snapshot>`).

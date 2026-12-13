@@ -26,19 +26,19 @@ Specialists stay explicit-load, but these gates are mandatory when the work matc
 1. Edit and test locally in this repository.
 2. Run `pixcell-qa-review` on the `git diff` and required tests.
 3. **Hard stop:** get explicit user approval before `git push origin main`. Default finish behavior is to **stop and wait** — never auto-push or auto-promote.
-4. **Upload / sync** (building copy only): pull GitHub `main` into cluster `development/`. Open `development/` (and `development/staging/`) to inspect what changed vs live.
+4. **Upload / sync** (building copy only): pull GitHub `main` into cluster `development/` for **app trees only** (`platform/`, `astroseg/`, `launcher/`, `tools/`, `docs/`, plus app root files such as `README.md` / `LAYOUT.md`). Do **not** treat `skills/` or `AGENTS.md` as part of upload.
 5. Stage and verify in `development/staging/` (including `platform/scripts/verify_six_folders.py`).
 6. **Official version update:** **Hard stop** — get explicit approval from **Masha or Tal** before running `platform/scripts/promote_to_main.py`. That is what `pixcell-release` owns.
 7. Verify live service health (`/api/health`) and read-only SQLite access after promotion.
 
-Root-level cluster copies of `AGENTS.md` + `skills/` (next to the six folders) are optional agent-rule housekeeping. They are **not** part of app upload or official promote.
+**Cluster agent rules (version-independent):** On ELSC, live `AGENTS.md` + `skills/` sit at the **project root** next to the six folders. Edits and syncs for agent rules go **only** there — never into `development/skills/` or `development/AGENTS.md`. Keep the `development/` checkout sparse so those paths stay absent from the building tree (they remain in GitHub for the local repo).
 
 ## Six-Folder Cluster Contract (`LAYOUT.md`)
 
 Project root on ELSC: `/ems/elsc-labs/habib-n/tal.kupferman/Project_Annotation_Platform`
 
 - `current -> main/` — Live **deployed** application (`platform/`, `astroseg/`, `launcher/`, `venv/`, `tools/`, `docs/`). Never edit directly; only via promote.
-- `development/` — **Building** editable source and isolated staging (`development/staging/`). Tracks GitHub `origin/main`.
+- `development/` — **Building** editable **app** source and isolated staging (`development/staging/`). Tracks GitHub `origin/main` with a sparse checkout that **excludes** `skills/` and `AGENTS.md` (those live only at project root on the cluster).
 - `versions/` — Last **4** platform-only rollback snapshots (`<YYYY-MM-DD>_<label>/` with `platform/` and `release.json`). Prune oldest to `_trash/`.
 - `data/` — Version-independent live state (`annotator.db`, `config.yaml`, `working/`, `artifacts/`, `longterm/`, `runtime/`, `backups/`).
 - `models/` — Published weights only (one folder per model version, retain last **5** per family).

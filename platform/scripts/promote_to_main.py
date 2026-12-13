@@ -72,21 +72,35 @@ def write_version_snapshot(root, live, archive, name, label):
 
 
 def spawn_background_snapshot(root, name, label):
-    """Detach snapshot hashing so promote can return as soon as main/ is live."""
+    """Detach snapshot hashing via sbatch so it survives the promote job cgroup."""
     root = root.resolve()
     jobs = root / "data/artifacts/jobs" / f"snapshot-{name}"
     jobs.mkdir(parents=True, exist_ok=True)
-    log_path = jobs / "snapshot.log"
+    log_path = jobs / "snapshot-job.log"
+    runner = jobs / "run_snapshot.sh"
     script = Path(__file__).resolve()
-    with log_path.open("w") as log:
-        subprocess.Popen(
-            [sys.executable, str(script), "write-snapshot", label, "--root", str(root),
-             "--snapshot-name", name],
-            stdout=log,
-            stderr=subprocess.STDOUT,
-            start_new_session=True,
-            cwd=str(root),
-        )
+    py = sys.executable
+    runner.write_text(
+        "#!/bin/bash\n"
+        "set -euo pipefail\n"
+        f'"{py}" "{script}" write-snapshot "{label}" --root "{root}" '
+        f'--snapshot-name "{name}"\n'
+        f'chgrp -R habib-lab "{root / "versions" / name}" || true\n'
+        f'chmod -R u+rwX,g+rwX,o-rwx "{root / "versions" / name}" || true\n',
+        encoding="utf-8",
+    )
+    runner.chmod(0o770)
+    job = subprocess.check_output(
+        [
+            "sbatch", "--parsable",
+            "-p", "elscn.q", "-c", "2", "--mem=8G", "-t", "00:30:00",
+            "-J", f"pixcell-snap-{label[:20]}",
+            "-o", str(log_path),
+            str(runner),
+        ],
+        text=True,
+    ).strip().split(";")[0]
+    (jobs / "snapshot.job").write_text(job + "\n")
     return log_path
 
 

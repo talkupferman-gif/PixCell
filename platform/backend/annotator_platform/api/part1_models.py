@@ -63,6 +63,7 @@ class StartRun(BaseModel):
     tile_id: str | None = None
     tile_size: int | None = None
     overlap: int | None = None
+    force_cpu: bool = False
 
 
 @router.post("/stacks/{stack_id}/part1/runs")
@@ -85,6 +86,7 @@ def start_run(
             tile_id=body.tile_id,
             tile_size=body.tile_size,
             overlap=body.overlap,
+            force_cpu=body.force_cpu,
         )
     except LookupError as exc:
         raise HTTPException(404, str(exc)) from exc
@@ -167,10 +169,9 @@ def get_run(run_id: str, db: Session = Depends(get_db)):
     cfg = json.loads(job.config_json or "{}")
     if not part1_runs.is_part1_run(cfg):
         raise HTTPException(404, "Run unavailable")
-    job = refresh_job_status(db, job)
-    cfg = json.loads(job.config_json or "{}")
+    job, cfg, fallback_from = part1_runs.resolve_run_with_cpu_fallback(db, job)
     progress = _run_progress(job, cfg)
-    return dict(
+    out = dict(
         id=job.id,
         status=job.status,
         name=cfg.get("model_name"),
@@ -182,8 +183,13 @@ def get_run(run_id: str, db: Session = Depends(get_db)):
         total=len(cfg.get("tiles") or []),
         error=job.error_message,
         created_at=job.created_at.isoformat() if job.created_at else None,
+        force_cpu=bool(cfg.get("force_cpu")),
         **progress,
     )
+    if fallback_from:
+        out["fallback_from"] = fallback_from
+        out["fallback_reason"] = "gpu_queue_timeout"
+    return out
 
 
 def _run_context(db, job_id, *, stack_id=None, tile=None):

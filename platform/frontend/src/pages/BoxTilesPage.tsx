@@ -417,7 +417,7 @@ export default function BoxTilesPage() {
         )}
 
         <div className="cascade-main">
-          {!isGuest() && (
+          {!isGuest() ? (
             <Part1TileModels
               key={tile.id}
               stackId={stack.id}
@@ -428,7 +428,39 @@ export default function BoxTilesPage() {
               onTile={applyTile}
               onError={setError}
               onNotify={setStatus}
+              toolbarExtra={
+                <>
+                  <button type="button" disabled={!selectedBox || busy || tile.complete} onClick={() => void deleteSelected(selected)}>
+                    Delete
+                  </button>
+                  {editBox && <span className="target-hint">Redraw: right-click opposite corners.</span>}
+                  {reviewing && !editBox && <span className="target-hint">Redraw proposal: right-click opposite corners.</span>}
+                  <EditorTools
+                    inline
+                    ruler={ruler}
+                    path={tileLink}
+                    bounds={"Origin (" + tile.x + ", " + tile.y + "), " + tile.width + " × " + tile.height + " px"}
+                    size={selectedBox ? "Box: " + (selectedBox.xyxy[2]-selectedBox.xyxy[0]) + " × " + (selectedBox.xyxy[3]-selectedBox.xyxy[1]) + " px" : ""}
+                    editable={editable}
+                    undo={undo}
+                    redo={redo}
+                    help="Left-drag pans. Right-click opposite corners to draw a box. Click inside a box to select it. Shift+drag moves a selected box; Shift+drag a corner resizes. Ctrl+click deletes. Ctrl+Z / Ctrl+Y undo / redo."
+                  />
+                </>
+              }
             />
+          ) : (
+            <div className="toolbar tile-chrome-bar">
+              <EditorTools
+                inline
+                ruler={ruler}
+                path={tileLink}
+                bounds={"Origin (" + tile.x + ", " + tile.y + "), " + tile.width + " × " + tile.height + " px"}
+                size={selectedBox ? "Box: " + (selectedBox.xyxy[2]-selectedBox.xyxy[0]) + " × " + (selectedBox.xyxy[3]-selectedBox.xyxy[1]) + " px" : ""}
+                editable={false}
+                help="Left-drag pans. Wheel to zoom."
+              />
+            </div>
           )}
           <div className="box-legend" data-testid="box-legend">
             {legend.length ? legend.map(([label, n]) => (
@@ -442,20 +474,6 @@ export default function BoxTilesPage() {
             <button disabled={tile.complete||busy} onClick={()=>void acceptProposal(proposal)}>Accept</button>
             <button disabled={tile.complete||busy} onClick={()=>{setReviewing(proposal);setEditBox("");ruler.deactivate();setTool("select");}}>Redraw and accept</button>
             <button disabled={tile.complete||busy} onClick={()=>decide(proposal,"reject").catch(e=>setError(e.message))}>Reject</button></>}</div>}
-          <div className="toolbar guest-hidden">
-            <button type="button" disabled={!selectedBox || busy || tile.complete} onClick={() => void deleteSelected(selected)}>
-              Delete
-            </button>
-            {editBox && <span className="target-hint">Redraw: right-click opposite corners.</span>}
-            {reviewing && !editBox && <span className="target-hint">Redraw proposal: right-click opposite corners.</span>}
-          </div>
-
-          <EditorTools ruler={ruler} path={tileLink} bounds={"Origin (" + tile.x + ", " + tile.y + "), " + tile.width + " × " + tile.height + " px"}
-            size={selectedBox ? "Box: " + (selectedBox.xyxy[2]-selectedBox.xyxy[0]) + " × " + (selectedBox.xyxy[3]-selectedBox.xyxy[1]) + " px" : ""}
-            editable={editable}
-            undo={undo}
-            redo={redo}
-            help="Left-drag pans. Right-click opposite corners to draw a box. Click inside a box to select it. Shift+drag moves a selected box; Shift+drag a corner resizes. Ctrl+click deletes. Ctrl+Z / Ctrl+Y undo / redo."/>
 
           <div className="cascade-view">
             <AnnotationCanvas

@@ -55,8 +55,10 @@ function shortcutLines(help: string): string[] {
 type Props = {
   ruler: ReturnType<typeof useRuler>; path?: string; bounds?: string; size?: string;
   undo?: () => void; redo?: () => void; editable: boolean; help: string;
+  /** Render controls without an outer toolbar wrapper (for embedding in a shared chrome row). */
+  inline?: boolean;
 };
-export function EditorTools({ruler, path, bounds, size, undo, redo, editable, help}: Props) {
+export function EditorTools({ruler, path, bounds, size, undo, redo, editable, help, inline}: Props) {
   const [copy, setCopy] = useState("");
   const [showShortcuts, setShowShortcuts] = useState(false);
   const toastTimer = useRef(0);
@@ -80,39 +82,44 @@ export function EditorTools({ruler, path, bounds, size, undo, redo, editable, he
     }
   }
 
-  return <div className="toolbar editor-tools">
-    <button aria-pressed={ruler.active} className={ruler.active ? "active" : ""}
-      onClick={() => ruler.active ? ruler.deactivate() : ruler.setActive(true)}>Ruler</button>
-    {ruler.active && !b && <span>{a ? "Click the endpoint" : "Click the first point"}</span>}
-    {b && <output>{length.toFixed(1)} px</output>}
-    {a && <button type="button" onClick={ruler.clear}>Clear ruler</button>}
-    {size && <span>{size}</span>}
-    {editable && <><button type="button" disabled={!undo} onClick={undo}>Undo</button><button type="button" disabled={!redo} onClick={redo}>Redo</button></>}
-    <button
-      type="button"
-      className="tile-link-btn"
-      title={bounds ? `${path || ""}\n${bounds}` : path}
-      disabled={!path}
-      onClick={() => void copyTileLink()}
-    >
-      Image location
-    </button>
-    {copy && <span className="copy-toast" role="status">{copy}</span>}
-    <div className="shortcuts-wrap">
+  const body = (
+    <>
+      <button aria-pressed={ruler.active} className={ruler.active ? "active" : ""}
+        onClick={() => ruler.active ? ruler.deactivate() : ruler.setActive(true)}>Ruler</button>
+      {ruler.active && !b && <span>{a ? "Click the endpoint" : "Click the first point"}</span>}
+      {b && <output>{length.toFixed(1)} px</output>}
+      {a && <button type="button" onClick={ruler.clear}>Clear ruler</button>}
+      {size && <span>{size}</span>}
+      {editable && <><button type="button" disabled={!undo} onClick={undo}>Undo</button><button type="button" disabled={!redo} onClick={redo}>Redo</button></>}
       <button
         type="button"
-        aria-expanded={showShortcuts}
-        onClick={() => setShowShortcuts((open) => !open)}
+        className="tile-link-btn"
+        title={bounds ? `${path || ""}\n${bounds}` : path}
+        disabled={!path}
+        onClick={() => void copyTileLink()}
       >
-        Shortcuts
+        Image location
       </button>
-      {showShortcuts && (
-        <div className="shortcuts-popup" role="dialog" aria-label="Keyboard and mouse shortcuts">
-          <ul>
-            {lines.map((line) => <li key={line}>{line}</li>)}
-          </ul>
-        </div>
-      )}
-    </div>
-  </div>;
+      {copy && <span className="copy-toast" role="status">{copy}</span>}
+      <div className="shortcuts-wrap">
+        <button
+          type="button"
+          aria-expanded={showShortcuts}
+          onClick={() => setShowShortcuts((open) => !open)}
+        >
+          Shortcuts
+        </button>
+        {showShortcuts && (
+          <div className="shortcuts-popup" role="dialog" aria-label="Keyboard and mouse shortcuts">
+            <ul>
+              {lines.map((line) => <li key={line}>{line}</li>)}
+            </ul>
+          </div>
+        )}
+      </div>
+    </>
+  );
+
+  if (inline) return <div className="editor-tools editor-tools-inline">{body}</div>;
+  return <div className="toolbar editor-tools">{body}</div>;
 }

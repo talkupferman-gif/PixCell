@@ -28,12 +28,11 @@ def create_and_submit_job(
 ) -> Job:
     settings = get_settings()
     resources = dict(resources or {})
-    # Part-1 / predict inference runs on CPU for now (GPU queue was the long wait).
-    # Training still prefers GPU when configured.
-    if "cpu_only" not in resources:
-        resources["cpu_only"] = kind != "train"
-    if resources.get("cpu_only"):
+    # Default predict/train: GPU when the scheduler has gres. Callers may pass
+    # cpu_only/force_cpu (e.g. Part-1 GPU-queue fallback after 10s pending).
+    if resources.get("cpu_only") or config.get("force_cpu"):
         config = {**config, "force_cpu": True}
+        resources["cpu_only"] = True
         resources["gres"] = ""
     elif kind == "train" and settings.scheduler.default_gres:
         config = {**config, "require_cuda": True}

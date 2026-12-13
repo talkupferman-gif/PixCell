@@ -4,16 +4,20 @@ from __future__ import annotations
 
 import json
 import uuid
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from annotator_platform.db.models import Job, SourceStack, StackPlane, User
+from annotator_platform.db.models import Job, JobStatus, SourceStack, StackPlane, User
 from annotator_platform.db.simple_flow import DetectionTile
-from annotator_platform.services.jobs import create_and_submit_job, refresh_job_status
+from annotator_platform.services.jobs import cancel_job, create_and_submit_job, refresh_job_status
 from annotator_platform.services.part1 import registry
+
+# If a GPU Part-1 detect stays pending this long, cancel and resubmit on CPU.
+GPU_QUEUE_FALLBACK_SECONDS = 10
 
 
 def _worker() -> Path:
@@ -48,10 +52,12 @@ def start_runs(
     tile_id: str | None = None,
     tile_size: int | None = None,
     overlap: int | None = None,
+    force_cpu: bool = False,
 ) -> dict[str, Any]:
     cfg_base = registry.model_runtime_config(db, model_id)
     batch_id = uuid.uuid4().hex
     runs: list[dict[str, Any]] = []
+    resources = {"cpu_only": True} if force_cpu else None
 
     if scope == "tile":
         if not tile_id:
@@ -73,6 +79,8 @@ def start_runs(
             "scope": "tile",
             "slide": plane.absolute_path,
         }
+        if force_cpu:
+            config["force_cpu"] = True
         job = create_and_submit_job(
             db,
             project_id=stack.project_id,
@@ -80,6 +88,7 @@ def start_runs(
             user_id=user.id,
             config=config,
             command=["python", str(_worker()), "--job-dir", "."],
+            resources=resources,
         )
         runs.append({"id": job.id, "status": job.status, "plane_id": tile.plane_id, "error": job.error_message})
         return {"batch_id": batch_id, "scope": scope, "runs": runs}
@@ -115,6 +124,8 @@ def start_runs(
             "scope": "stack",
             "slide": plane.absolute_path,
         }
+        if force_cpu:
+            config["force_cpu"] = True
         job = create_and_submit_job(
             db,
             project_id=stack.project_id,
@@ -122,6 +133,7 @@ def start_runs(
             user_id=user.id,
             config=config,
             command=["python", str(_worker()), "--job-dir", "."],
+            resources=resources,
         )
         runs.append({"id": job.id, "status": job.status, "plane_id": plane_id, "error": job.error_message})
 
@@ -174,3 +186,62 @@ def is_part1_run(cfg: dict) -> bool:
     return cfg.get("action") == "cellfinder_detect" and (
         cfg.get("stage") == "part1" or "stage" not in cfg
     )
+
+
+def resolve_run_with_cpu_fallback(db: Session, job: Job) -> tuple[Job, dict[str, Any], str | None]:
+    """Follow an existing CPU fallback, or create one after GPU queue timeout.
+
+    Returns ``(job, cfg, fallback_from)`` where ``fallback_from`` is the original
+    GPU job id when this response is for a newly switched CPU job.
+    """
+    cfg = json.loads(job.config_json or "{}")
+    if not is_part1_run(cfg):
+        job = refresh_job_status(db, job)
+        return job, json.loads(job.config_json or "{}"), None
+
+    # Already fell back — always report the CPU successor.
+    successor_id = cfg.get("_cpu_fallback_to")
+    if successor_id:
+        successor = db.get(Job, successor_id)
+        if successor is not None:
+            successor = refresh_job_status(db, successor)
+            return successor, json.loads(successor.config_json or "{}"), None
+
+    job = refresh_job_status(db, job)
+    cfg = json.loads(job.config_json or "{}")
+    status = job.status.value if isinstance(job.status, JobStatus) else str(job.status)
+    if cfg.get("force_cpu") or cfg.get("_cpu_fallback_done"):
+        return job, cfg, None
+    if status not in {JobStatus.waiting.value, JobStatus.queued.value}:
+        return job, cfg, None
+
+    created = job.created_at or datetime.utcnow()
+    age = (datetime.utcnow() - created).total_seconds()
+    if age < GPU_QUEUE_FALLBACK_SECONDS:
+        return job, cfg, None
+
+    original_id = job.id
+    # Submit CPU first, then cancel GPU, so polls never see a bare canceled job.
+    new_cfg = {
+        k: v
+        for k, v in cfg.items()
+        if not str(k).startswith("_")
+    }
+    new_cfg["force_cpu"] = True
+    new_cfg["_cpu_fallback_from"] = original_id
+    new_job = create_and_submit_job(
+        db,
+        project_id=job.project_id,
+        kind="predict",
+        user_id=job.created_by,
+        config=new_cfg,
+        command=["python", str(_worker()), "--job-dir", "."],
+        resources={"cpu_only": True},
+    )
+    cfg["_cpu_fallback_done"] = True
+    cfg["_cpu_fallback_to"] = new_job.id
+    job.config_json = json.dumps(cfg)
+    db.commit()
+    cancel_job(db, job)
+    new_job = refresh_job_status(db, new_job)
+    return new_job, json.loads(new_job.config_json or "{}"), original_id

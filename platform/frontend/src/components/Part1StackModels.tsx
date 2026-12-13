@@ -71,10 +71,19 @@ export function Part1StackModels({
             progress?: number | null;
             windows_done?: number;
             windows_total?: number;
-          }>(`/api/part1/runs/${id}`),
+            force_cpu?: boolean;
+            fallback_from?: string;
+          }>(`/api/part1/runs/${id}`).then((r) => ({ requested: id, ...r })),
         ),
       )
         .then((rows) => {
+          const remapped = rows.map((r) => r.id);
+          if (remapped.some((id, i) => id !== watching[i])) {
+            for (const r of rows) {
+              if (r.fallback_from) onNotify(`GPU queue busy — switched run ${r.id.slice(0, 8)} to CPU.`);
+            }
+            setWatching(remapped);
+          }
           const next: typeof watchInfo = {};
           for (const r of rows) next[r.id] = r;
           setWatchInfo(next);
@@ -87,7 +96,8 @@ export function Part1StackModels({
                   : `Model run ${r.id.slice(0, 8)} ${r.status}${r.error ? ": " + r.error : ""}`,
               );
             }
-            setWatching((prev) => prev.filter((id) => !done.some((d) => d.id === id)));
+            const doneIds = new Set(done.map((d) => d.id));
+            setWatching((prev) => prev.filter((id) => !doneIds.has(id)));
             refresh().catch(() => {});
             onChanged();
           }

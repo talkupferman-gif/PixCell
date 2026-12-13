@@ -844,6 +844,34 @@ dialog::backdrop {background:#000a}dialog button+button {margin-left:8px}.danger
 .cell-folders section { padding-left: 1rem; }
 .cell-folders section button { margin: .2rem; }
 .cell-folders .completed-cell { background: #12392b; color: #b4f6cb; border-color: #448b64; }
+.tile-annotate-chrome { flex: 0 0 auto; }
+.tile-chrome-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 4px 9px;
+  border-bottom: 1px solid var(--border);
+}
+.tile-chrome-bar .editor-tools-inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 auto;
+  min-width: 0;
+  position: relative;
+}
+.tile-models-drawer {
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  border-radius: 0;
+  border-left: 0;
+  border-right: 0;
+  max-height: min(28vh, 220px);
+  overflow: auto;
+}
 .editor-tools { flex-wrap: wrap; align-items: center; position: relative; }
 .editor-tools .tile-link-btn { max-width: 16rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .editor-tools .copy-toast {

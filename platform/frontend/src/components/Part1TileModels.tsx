@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { api } from "../lib/api";
 import { PROPOSAL_COLOR } from "../lib/boxSources";
 
@@ -24,6 +24,9 @@ type RunStatus = {
   phase?: string;
   windows_done?: number;
   windows_total?: number;
+  force_cpu?: boolean;
+  fallback_from?: string;
+  fallback_reason?: string;
 };
 
 function progressLabel(r: RunStatus): string {
@@ -32,14 +35,15 @@ function progressLabel(r: RunStatus): string {
     r.progress != null && Number.isFinite(r.progress)
       ? Math.round(Math.max(0, Math.min(1, r.progress)) * 100)
       : null;
+  const device = r.force_cpu ? "CPU" : "GPU";
   if (phase === "waiting" || phase === "queued") {
-    return pct != null ? `Queued… ${pct}%` : "Queued…";
+    return pct != null ? `Queued on ${device}… ${pct}%` : `Queued on ${device}…`;
   }
   if (phase === "running") {
     if (pct != null && (r.windows_total || 0) > 0) {
-      return `Running… ${pct}% (${r.windows_done ?? 0}/${r.windows_total})`;
+      return `Running on ${device}… ${pct}% (${r.windows_done ?? 0}/${r.windows_total})`;
     }
-    return pct != null ? `Running… ${pct}%` : "Running…";
+    return pct != null ? `Running on ${device}… ${pct}%` : `Running on ${device}…`;
   }
   return phase ? `${phase}…` : "Working…";
 }
@@ -56,6 +60,7 @@ export function Part1TileModels({
   onTile,
   onError,
   onNotify,
+  toolbarExtra,
 }: {
   stackId: string;
   tileId: string;
@@ -65,6 +70,8 @@ export function Part1TileModels({
   onTile: (tile: any) => void;
   onError: (s: string) => void;
   onNotify: (s: string) => void;
+  /** Delete / EditorTools / other controls sharing the same chrome row. */
+  toolbarExtra?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<"run" | "view">("view");
@@ -107,6 +114,15 @@ export function Part1TileModels({
     const poll = () => {
       api<RunStatus>(`/api/part1/runs/${watchId}`)
         .then(async (r) => {
+          // Backend may cancel a stuck GPU queue job and return a new CPU job id.
+          if (r.id && r.id !== watchId) {
+            if (r.fallback_from) {
+              onNotify("GPU queue busy — switched this run to CPU.");
+            }
+            setWatchId(r.id);
+            setWatchInfo(r);
+            return;
+          }
           setWatchInfo(r);
           if (r.status === "completed") {
             onNotify("Tile model run complete.");
@@ -233,12 +249,20 @@ export function Part1TileModels({
   }
 
   return (
-    <div className="part1-models-panel guest-hidden" style={{ margin: "0.35rem 0.75rem" }}>
-      <button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
-        Models{watchId ? ` · ${watchInfo ? progressLabel(watchInfo) : "Running…"}` : ""}
-      </button>
+    <div className="part1-models-panel tile-annotate-chrome guest-hidden">
+      <div className="toolbar tile-chrome-bar">
+        <button
+          type="button"
+          className={open ? "active" : ""}
+          aria-expanded={open}
+          onClick={() => setOpen((v) => !v)}
+        >
+          Models{watchId ? ` · ${watchInfo ? progressLabel(watchInfo) : "Running…"}` : ""}
+        </button>
+        {toolbarExtra}
+      </div>
       {open && (
-        <div className="card" style={{ marginTop: "0.5rem", display: "grid", gap: "0.5rem" }}>
+        <div className="card tile-models-drawer" style={{ display: "grid", gap: "0.5rem" }}>
           <div style={{ display: "flex", gap: "0.5rem" }}>
             <button type="button" className={tab === "run" ? "active" : ""} onClick={() => setTab("run")}>
               Run on this tile

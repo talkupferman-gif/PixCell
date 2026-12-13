@@ -14,6 +14,7 @@ disable-model-invocation: true
   - `platform/scripts/e2e_server.py` (end-to-end test server)
   - Pre-commit and pre-promote `git diff` review
   - Future GitHub Actions CI workflows (`.github/workflows/`)
+- **Mandatory gate:** Loaded explicitly via `pixcell-lead` / user before any commit proposal or `git push origin main` (hybrid gate in `AGENTS.md`). Remains `disable-model-invocation: true` and read-only.
 
 ## Out of Scope / Strict Independence
 
@@ -25,6 +26,7 @@ disable-model-invocation: true
 2. **Strict verdict gate:** Always return a structured verdict using [verdict.template.md](verdict.template.md): `PASS`, `PASS WITH WARNINGS`, or `BLOCK`. Any **Critical** finding MUST produce `BLOCK` and prevent push or promotion even if the feature appears to work.
 3. **PixCell failure-mode audit (check on every diff):**
    - Skill-boundary violations (did a specialist edit files outside its `AGENTS.md` ownership?)
+   - Unplanned **new top-level** directories outside the six cluster roots, `_trash/`, and existing repo trees (`platform/`, `astroseg/`, `launcher/`, `tools/`, `skills/`, `docs/`, plus existing root docs/tests). Nested paths under allowed homes are fine; planned extras must not appear unless the user asked for that work.
    - Blocking synchronous DB/disk/export work inside FastAPI `async def` routes
    - Lazy-loading regressions (opening a stack reading `boxes_json`, slide pixels, or `data/working/`)
    - Stray `sbatch` logs (missing `-o` into `data/runtime/`, `data/artifacts/jobs/`, or `train/`)
@@ -37,8 +39,9 @@ disable-model-invocation: true
 
 ## Workflow Checklist
 
+- [ ] Confirm this review was requested as the mandatory pre-push / pre-promote gate (or the user named `pixcell-qa-review`).
 - [ ] Inspect `git status` and `git diff`.
-- [ ] Run the PixCell failure-mode audit checklist above.
+- [ ] Run the PixCell failure-mode audit checklist above (including top-level dir check).
 - [ ] Execute targeted (or full pre-promote) test commands and record exact results.
 - [ ] Emit the verdict using [verdict.template.md](verdict.template.md).
 
@@ -61,4 +64,4 @@ ANNOTATOR_CONFIG=<ROOT>/development/staging/config.yaml <ROOT>/current/venv/bin/
 
 ## Hard Stops
 
-Block any `git push origin main`, live `data/` write, or `promote_to_main.py` execution whenever the verdict is `BLOCK`.
+Block any `git push origin main`, live `data/` write, or `promote_to_main.py` execution whenever the verdict is `BLOCK`. Never imply auto-push or auto-promote after a `PASS` — hand back to the user for explicit approval.

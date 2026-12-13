@@ -12,9 +12,20 @@ disable-model-invocation: true
   - `platform/scripts/promote_to_main.py`
   - `platform/scripts/release_control.py`
   - `platform/scripts/verify_release_on_cluster.py`, `platform/scripts/verify_stage1_release.py`, `platform/scripts/open_stage1_staging.ps1`
-  - Cluster `development/` git sync with GitHub `origin/main`
+  - Cluster `development/` git sync with GitHub `origin/main` (**upload / sync** = building copy)
   - Cluster `versions/` snapshot hygiene (retain last **4** platform-only snapshots; prune oldest to `_trash/`)
+  - Official promote/rollback of live cluster `main/` (**official version update**)
   - Release and rollback procedures documented in `LAYOUT.md`
+
+## Command Language
+
+| User wording | Meaning | Target |
+|---|---|---|
+| Upload / sync (to cluster) | Pull GitHub `main` into the building checkout | Cluster `development/` |
+| Official version update / promote | Install accepted build as live app + snapshot | Cluster `main/` + `versions/` |
+| Rollback | Restore a `versions/` snapshot into live `main/` | Cluster `main/` |
+
+Root `AGENTS.md` / `skills/` sync on the cluster is optional rule housekeeping — not part of upload or promote unless the user asks for it separately.
 
 ## Out of Scope / Handoffs
 
@@ -41,11 +52,11 @@ disable-model-invocation: true
 ## Workflow Checklist
 
 - [ ] Confirm `pixcell-qa-review` passed on local changes and full test suite.
-- [ ] **Hard stop:** obtain explicit user approval before `git push origin main`.
-- [ ] Pull GitHub `main` into cluster `development/` and confirm `platform/frontend/dist/index.html` is built.
+- [ ] **Hard stop:** obtain explicit approval before `git push origin main`.
+- [ ] **Upload:** pull GitHub `main` into cluster `development/` (only when the user asked to upload/sync). Confirm `platform/frontend/dist/index.html` is built; user may open `development/` to inspect changes vs live.
 - [ ] Run `verify_six_folders.py` against `development/staging/`.
 - [ ] Check active leases (`pixcell-cluster`) and wait for an idle window.
-- [ ] **Hard stop:** obtain explicit user approval before running `promote_to_main.py promote <label>` (or `rollback <snapshot>`).
+- [ ] **Hard stop (official version update):** obtain explicit approval from **Masha or Tal** before running `promote_to_main.py promote <label>` (or `rollback <snapshot>`).
 - [ ] Run read-only post-promote health + SQLite project-list check.
 
 ## Mandatory Verification
@@ -60,7 +71,8 @@ After promote (read-only live check):
 
 ## Hard Stops
 
-**ALWAYS stop and ask the user** before:
+**ALWAYS stop and ask** (approver for promote/rollback: **Masha or Tal**) before:
 - Running `git push origin main`
+- Syncing / uploading into cluster `development/`
 - Writing to cluster `main/` (including syncing `astroseg/`)
 - Running `python3 main/platform/scripts/promote_to_main.py promote ...` or `rollback ...`

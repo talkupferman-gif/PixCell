@@ -2,39 +2,60 @@
 
 PixCell is the lab's astrocyte and microglia annotation and segmentation platform. Development is organized as a **16-skill R&D squad** under `skills/`.
 
+## Skill Discovery
+
+- There is **no** project `.cursor/skills/` tree. Agents follow this always-applied file and read `skills/<name>/SKILL.md` when `pixcell-lead` or the user selects them.
+- Specialist skills stay `disable-model-invocation: true` (explicit-only). Do not rely on Cursor auto-invoking specialists from descriptions.
+
 ## Mandatory Session Start
 
 - For any new build, feature, bugfix, or refactor, **start with `pixcell-lead`** (`skills/pixcell-lead/SKILL.md`).
 - Skip the intake interview only for pure Q&A or tiny 1-line typo fixes.
-- Specialist skills are explicit-only (`disable-model-invocation: true`). Load only the specialist skill(s) the user selects during `pixcell-lead` intake or names explicitly.
+- Load only the specialist skill(s) the user selects during `pixcell-lead` intake or names explicitly.
+
+## Mandatory Skill Gates (Hybrid)
+
+Specialists stay explicit-load, but these gates are mandatory when the work matches:
+
+- **Before any commit proposal or `git push origin main`:** load and run `pixcell-qa-review`.
+- **Any ELSC / Slurm / live-path / SSH cluster work:** load `pixcell-cluster`.
+- **Any upload/sync into cluster `development/` or official promote/rollback:** load `pixcell-release`.
 
 ## Official Code-to-Cluster Workflow (GitHub-First)
 
 1. Edit and test locally in this repository.
 2. Run `pixcell-qa-review` on the `git diff` and required tests.
-3. **Hard stop:** get explicit user approval before `git push origin main`.
-4. Pull from GitHub `main` into cluster `development/`.
+3. **Hard stop:** get explicit user approval before `git push origin main`. Default finish behavior is to **stop and wait** — never auto-push or auto-promote.
+4. **Upload / sync** (building copy only): pull GitHub `main` into cluster `development/`. Open `development/` (and `development/staging/`) to inspect what changed vs live.
 5. Stage and verify in `development/staging/` (including `platform/scripts/verify_six_folders.py`).
-6. **Hard stop:** get explicit user approval before running `platform/scripts/promote_to_main.py`.
+6. **Official version update:** **Hard stop** — get explicit approval from **Masha or Tal** before running `platform/scripts/promote_to_main.py`. That is what `pixcell-release` owns.
 7. Verify live service health (`/api/health`) and read-only SQLite access after promotion.
+
+Root-level cluster copies of `AGENTS.md` + `skills/` (next to the six folders) are optional agent-rule housekeeping. They are **not** part of app upload or official promote.
 
 ## Six-Folder Cluster Contract (`LAYOUT.md`)
 
 Project root on ELSC: `/ems/elsc-labs/habib-n/tal.kupferman/Project_Annotation_Platform`
 
-- `current -> main/` — Live application (`platform/`, `astroseg/`, `launcher/`, `venv/`, `tools/`, `docs/`). Never edit directly.
-- `development/` — Editable source and isolated staging (`development/staging/`). Tracks GitHub `origin/main`.
+- `current -> main/` — Live **deployed** application (`platform/`, `astroseg/`, `launcher/`, `venv/`, `tools/`, `docs/`). Never edit directly; only via promote.
+- `development/` — **Building** editable source and isolated staging (`development/staging/`). Tracks GitHub `origin/main`.
 - `versions/` — Last **4** platform-only rollback snapshots (`<YYYY-MM-DD>_<label>/` with `platform/` and `release.json`). Prune oldest to `_trash/`.
 - `data/` — Version-independent live state (`annotator.db`, `config.yaml`, `working/`, `artifacts/`, `longterm/`, `runtime/`, `backups/`).
 - `models/` — Published weights only (one folder per model version, retain last **5** per family).
 - `train/` — Training runs in `train/<YYYY-MM-DD>_HHMM_<label>/` (24-hour clock).
 - `_trash/` — Quarantine directory. Permanent deletion (`rm -rf`) requires separate explicit user confirmation.
 
+## Path Creation Rule
+
+- Nested files and folders are fine **inside** the six cluster roots, `_trash/`, and existing repo trees (`platform/`, `astroseg/`, `launcher/`, `tools/`, `skills/`, `docs/`, plus root docs like `AGENTS.md`, `LAYOUT.md`, `README.md`, and tests as they already exist).
+- **Stop and ask** before creating any **new top-level home** outside that set.
+- Planned extras mentioned in skills (`docs/decisions/`, `platform/scripts/bench/`, `data/artifacts/benchmarks/`, `docs/researchers/`, `docs/developers/`, `skills/*/scripts/check_docs.py`, etc.) stay as **plans only**. Create them only when the user explicitly asks for that work.
+
 ## Universal Hard-Stop Gates
 
 Always **stop and ask the user** before:
 1. Writing to or modifying anything under cluster `main/` or `data/`.
-2. Running `platform/scripts/promote_to_main.py` (`promote` or `rollback`).
+2. Running `platform/scripts/promote_to_main.py` (`promote` or `rollback`). Approver may be **Masha or Tal**.
 3. Pushing commits to GitHub `origin/main`.
 
 ## Strict Path Ownership Matrix

@@ -8,13 +8,14 @@ description: Coordinates PixCell development by running a guided intake intervie
 ## Purpose & Scope
 
 - **Role:** Master coordinator and router for the PixCell 16-skill R&D squad.
-- **Owns (docs only):** `AGENTS.md` and `docs/decisions/`. All other docs belong to `pixcell-docs`.
+- **Owns (docs only):** `AGENTS.md` and planned `docs/decisions/` (create ADR files only when the user asks for an ADR this session). All other docs belong to `pixcell-docs`.
 - **Skip intake only for:** Pure Q&A or tiny 1-line typo fixes.
 
 ## Out of Scope / Forbidden
 
 - **Never** write or edit application, ML, script, or test code directly. Always delegate implementation to the specialist skill(s) selected by the user.
 - **Never** bypass a specialist's ownership boundary or a universal hard-stop gate.
+- **Never** auto-push, auto-sync `development/`, or auto-promote. Default finish is stop-and-wait for explicit user wording.
 
 ## Specialist Routing Table
 
@@ -25,7 +26,7 @@ description: Coordinates PixCell development by running a guided intake intervie
 | Annotations | `pixcell-annotations` | `annotations.py`, `cell_export.py`, `cell_links.py`, `masks.py`, `stack_history.py` |
 | Data warehouse | `pixcell-data` | Cluster `data/` (non-runtime), backups, migrations, integrity checks |
 | ELSC & Slurm | `pixcell-cluster` | SSH, Slurm jobs, `data/runtime/`, `start_pilot.sh`, `serve_pilot.sh`, `scheduler/` |
-| Releases | `pixcell-release` | GitHub-first sync, `development/` -> `promote_to_main.py` -> `main/` + `versions/` |
+| Releases | `pixcell-release` | Upload to `development/`, official promote to `main/` + `versions/` |
 | Windows exe | `pixcell-launcher` | `launcher/`, `PixCell-Installer.zip`, `launcher/tests/` |
 | TIFF / LIF | `pixcell-images` | `slides.py`, `tools/lif_conversion/`, coordinates & tile serving |
 | Frontend UI | `pixcell-frontend` | `platform/frontend/` (React/TS, OpenSeadragon, Vite `dist/` builds) |
@@ -42,25 +43,30 @@ description: Coordinates PixCell development by running a guided intake intervie
 2. **Run guided intake (`AskQuestion`):**
    - Ask 1-2 short scoping questions (goal, cluster/data impact, or ambiguity).
    - Present the recommended specialist skill(s) as a multi-select choice so the user **actively chooses** which skills to load.
-   - Always recommend including `pixcell-qa-review` before commit or promotion.
+   - **Always gate these when in scope (hybrid):**
+     - `pixcell-qa-review` before any commit proposal, push, or promotion.
+     - `pixcell-cluster` whenever ELSC / Slurm / SSH / live paths are involved.
+     - `pixcell-release` whenever the user means upload/sync to `development/` or an official version update (promote/rollback).
 3. **Load only approved skills:** Read `skills/<skill>/SKILL.md` for every skill the user chose.
 4. **Coordinate execution:**
    - Follow one unified plan across the loaded specialist skills.
    - **Mid-implementation check-in:** For multi-domain work, pause mid-way to confirm progress with the user and verify nothing is drifting or damaging existing behavior.
    - **Boundary escalation:** If a specialist needs to touch a file owned by an unloaded skill, stop and ask the user whether to load that owning skill.
-5. **Major decisions (ADRs):** For major architecture, schema, or model-contract changes, write a concise note under `docs/decisions/YYYY-MM-DD-<slug>.md` (Context, Decision, Consequences).
-6. **Pre-finish gate:** Run `pixcell-qa-review` before proposing any commit, push, or promotion.
+   - **Path creation:** Nested paths under allowed homes are fine; stop before inventing new top-level trees. Planned extras stay plans until the user asks to create them.
+5. **Major decisions (ADRs):** For major architecture, schema, or model-contract changes, propose an ADR under planned `docs/decisions/YYYY-MM-DD-<slug>.md` and **create the file only if the user asks for an ADR this session**.
+6. **Pre-finish gate:** Run `pixcell-qa-review` before proposing any commit, push, or promotion. Then stop and wait for explicit user approval before push/upload/promote.
 
 ## Hard Stops
 
 Always pause and get explicit user approval before:
 - Modifying anything under cluster `main/` or `data/`
-- Running `platform/scripts/promote_to_main.py` (`promote` or `rollback`)
+- Running `platform/scripts/promote_to_main.py` (`promote` or `rollback`) — approver may be **Masha or Tal**
 - Pushing to GitHub `origin/main`
+- Syncing / uploading into cluster `development/`
 
 ## Required Handoff Report
 
-End every completed task with this exact structure:
+End every completed task with this exact structure. **Next step** must never imply auto-push, auto-upload, or auto-promote — name the explicit approval still needed, or `none`.
 
 ```markdown
 ## PixCell Handoff Report
@@ -68,6 +74,6 @@ End every completed task with this exact structure:
 - **Files changed:** <paths>
 - **Tests & checks run:** <commands and PASS/FAIL>
 - **QA verdict:** <PASS | PASS WITH WARNINGS | BLOCK | N/A>
-- **Hard-stop status:** <pending user approval for push/promote/live-data | none>
-- **Next step:** <single concrete action>
+- **Hard-stop status:** <pending user approval for push/upload/promote/live-data | none>
+- **Next step:** <single concrete action that waits for explicit user wording when a hard stop applies>
 ```

@@ -28,6 +28,9 @@ function BoxRoute() {
 function Shell({ children }: { children: React.ReactNode }) {
   const authed = !!getToken();
   const { stackId } = useParams();
+  const { pathname } = useLocation();
+  // Box tiles use in-tile undo/redo; hide stack Save / Version history so Ctrl+Z is not stolen.
+  const showStackHistory = !!stackId && !pathname.includes("/boxes");
   return (
     <div className={isGuest() ? "app-shell guest-session" : "app-shell"}>
       <header className="topbar">
@@ -49,7 +52,7 @@ function Shell({ children }: { children: React.ReactNode }) {
           </>
         )}
       </header>
-      {stackId && <StackHistory key={stackId} stackId={stackId} />}
+      {showStackHistory && stackId && <StackHistory key={stackId} stackId={stackId} />}
       {children}
     </div>
   );

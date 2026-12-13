@@ -116,7 +116,6 @@ export default function BoxTilesPage() {
     api<Tile>(`/api/detection-tiles/${activeId}`)
       .then((t) => {
         setTile(t);
-        setImagePath(t.image_path || "");
         setBoxes(t.boxes.filter((b) => !b.deleted));
         setSelected("");
         setEditBox("");
@@ -132,7 +131,9 @@ export default function BoxTilesPage() {
 
   const ruler = useRuler(activeId || "");
   const history = useHistory<Box[]>((activeId || "") + String(tile?.complete));
-  const [imagePath, setImagePath] = useState("");
+  const tileLink = tile && stackId
+    ? `${window.location.origin}/stacks/${stackId}/boxes?plane=${encodeURIComponent(tile.plane_id)}&tileId=${encodeURIComponent(tile.id)}`
+    : "";
   const editable = !!tile && !tile.complete && !isGuest();
   async function restore(direction:"undo"|"redo") {
     if (!editable || busy || !tile) return;
@@ -151,9 +152,11 @@ export default function BoxTilesPage() {
   useEditorKeys(event => {
     if (!activeId) return;
     if (event.key === "Escape") ruler.deactivate();
-    if (event.ctrlKey && ["z","y"].includes(event.key.toLowerCase())) {
+    const key = event.key.toLowerCase();
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && (key === "z" || key === "y")) {
       event.preventDefault();
-      (event.key.toLowerCase() === "z" ? undo : redo)?.();
+      if (key === "y" || event.shiftKey) redo?.();
+      else undo?.();
     }
   });
 
@@ -478,12 +481,12 @@ export default function BoxTilesPage() {
             {editBox && <span className="target-hint">Redraw: drag a new rectangle (or right-click opposite corners).</span>}
           </div>
 
-          <EditorTools ruler={ruler} path={imagePath} bounds={"Origin (" + tile.x + ", " + tile.y + "), " + tile.width + " × " + tile.height + " px"}
+          <EditorTools ruler={ruler} path={tileLink} bounds={"Origin (" + tile.x + ", " + tile.y + "), " + tile.width + " × " + tile.height + " px"}
             size={selectedBox ? "Box: " + (selectedBox.xyxy[2]-selectedBox.xyxy[0]) + " × " + (selectedBox.xyxy[3]-selectedBox.xyxy[1]) + " px" : ""}
             editable={editable}
             undo={undo}
             redo={redo}
-            help="Draw box with left-drag or right-click opposite corners. Shift+drag a selected box to move or resize it. Ctrl+click deletes a box · Ctrl+Z / Ctrl+Y undo / redo."/>
+            help="Draw box with left-drag or right-click opposite corners. Click a corner of a selected box to resize · drag inside to move. Ctrl+click deletes a box. Ctrl+Z / Ctrl+Y undo / redo."/>
 
           <div className="cascade-view">
             <AnnotationCanvas
@@ -600,7 +603,7 @@ export default function BoxTilesPage() {
           <div
             className="tiles-board"
             style={{
-              gridTemplateColumns: `repeat(${gridMeta.cols}, minmax(88px, 1fr))`,
+              gridTemplateColumns: `repeat(${gridMeta.cols}, minmax(0, 1fr))`,
             }}
           >
             {Array.from({ length: gridMeta.rows }, (_, row) =>

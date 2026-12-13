@@ -26,8 +26,8 @@ disable-model-invocation: true
 1. **No secret values in output:** Never print, paste, or quote a secret value (signing key, admin password, token, private key) in chat, logs, commits, or skill files.
 2. **Secrets come from the environment:** Signing keys and passwords load from environment variables at startup. They never live in `config.yaml`, tracked files, or test fixtures.
 3. **No personal credentials in the repository:** No personal SSH usernames, private key paths, or passwords in code, skills, or docs.
-4. **Known open risk (recorded, not enforced yet):** The cluster `data/config.yaml` signing key and bootstrap admin password were exposed in chat earlier. They stay on the risk register until the user schedules rotation. Report this in every handoff until it is closed.
-5. **Bootstrap admin password:** Kept as it is for now.
+4. **Rotation status (2026-12-13):** Live and staging signing keys + admin passwords were rotated on the cluster. Pre-rotation backup YAMLs were removed in housekeeping. Secrets still live in `config.yaml` until env-based loading is implemented.
+5. **Bootstrap admin password:** Rotated with the 2026-12-13 secret rotation; deliver new values only via a private file, never chat.
 6. **Future hardening (recorded, not enforced now):** Session lifetime (currently seven days) and browser token storage (currently local storage) are tracked as future rules.
 7. **Account changes:** Allowed only for members named in the user's request. Any other access change requires asking the user first.
 8. **Secret scan:** Every diff is scanned for secrets and credentials, as part of `pixcell-qa-review`.

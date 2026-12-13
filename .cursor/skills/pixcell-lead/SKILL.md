@@ -44,7 +44,7 @@ description: Coordinates PixCell development by running a guided intake intervie
    - Ask 1-2 short scoping questions (goal, cluster/data impact, or ambiguity).
    - Present the recommended specialist skill(s) as a multi-select choice so the user can confirm which skills apply (Cursor may also discover them from `.cursor/skills/` descriptions).
    - **Always gate these when in scope (hybrid):**
-     - `pixcell-qa-review` before any commit proposal or `git push origin main` (targeted tests; **not** a full-suite re-test when the user only asks to promote already-tested `development/`).
+     - `pixcell-qa-review` before commit proposal or `git push origin main` for normal feature work (targeted tests). **Skip** for routine version updates when the user only asks to ship already-tested `development/`.
      - `pixcell-cluster` whenever ELSC / Slurm / SSH / live paths are involved.
      - `pixcell-release` whenever the user means upload/sync to `development/` or an official version update (promote/rollback).
 3. **Follow the relevant skills:** Read `.cursor/skills/<skill>/SKILL.md` for every skill in scope.
@@ -54,7 +54,7 @@ description: Coordinates PixCell development by running a guided intake intervie
    - **Boundary escalation:** If a specialist needs to touch a file owned by an unloaded skill, stop and ask the user whether to load that owning skill.
    - **Path creation:** Nested paths under allowed homes are fine; stop before inventing new top-level trees. Planned extras stay plans until the user asks to create them.
 5. **Major decisions (ADRs):** For major architecture, schema, or model-contract changes, propose an ADR under planned `docs/decisions/YYYY-MM-DD-<slug>.md` and **create the file only if the user asks for an ADR this session**.
-6. **Pre-finish gate:** Run `pixcell-qa-review` before proposing any commit, push, or promotion. Then stop and wait for explicit user approval before push/upload/promote.
+6. **Pre-finish gate:** Run `pixcell-qa-review` before proposing a commit/push for normal feature work. For routine version updates, skip QA and follow `pixcell-release`’s fast ceremony. Stop and wait for explicit Segev/Tal approval before push/upload/promote — **one** approval may cover all three when they ask in one message.
 
 ## Hard Stops
 
@@ -63,6 +63,8 @@ Always pause and get explicit user approval before:
 - Running `platform/scripts/promote_to_main.py` (`promote` or `rollback`) — approver may be **Segev or Tal**
 - Pushing to GitHub `origin/main`
 - Syncing / uploading into cluster `development/`
+
+One Segev/Tal “update the version” approval in the same turn may cover push + sync + promote together.
 
 ## Required Handoff Report
 

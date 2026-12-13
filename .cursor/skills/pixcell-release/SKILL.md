@@ -39,34 +39,35 @@ Cluster `AGENTS.md` + `skills/` are **not** part of upload or promote. Do not co
 
 1. **GitHub-first source of truth:** Never edit live cluster `main/` directly. Every promoted change must be committed and pushed to GitHub `main` first, then pulled into cluster `development/` (`git pull --ff-only` once `development/` tracks `origin/main`). Keep `development/` sparse so `skills/`, `AGENTS.md`, `launcher/`, and `.cursor/` stay out of the building tree; agent-rule updates sync GitHub `.cursor/skills/` → cluster project-root `skills/` plus `AGENTS.md`; Windows installer updates go to `main/launcher/PixCell-Installer.zip` only.
 2. **Release label standard:** Use short, descriptive kebab-case labels (e.g., `tile-grid-update`, `yolo11-adapter`) producing `versions/<YYYY-MM-DD>_<label>/`.
-3. **Promote assumes Development was already tested:** When Segev/Tal ask to promote, they have already assessed the `development/` build. **Do not** re-run the full pytest suite or block on hundreds of tests. Clean promote checklist only:
-   - Confirm `development/` matches the intended GitHub commit and `platform/frontend/dist/index.html` exists (group-readable per `pixcell-cluster`).
-   - Optional fast `verify_six_folders.py` against **`development/staging/`** only if something looks structurally wrong — never against live `data/`, and never as a multi-minute substitute for user testing.
+3. **Fast routine promote (target 2–5 minutes):** When Segev/Tal ask to update the version, they have already assessed the `development/` build. **Do not** re-run the full pytest suite, Independent Reviewer, or long staging verifies. Clean checklist only:
+   - Run `promote_to_main.py check --root <ROOT>` (seconds-only: six roots, `current` → `main`, `development/platform/frontend/dist/index.html`).
+   - Optional `verify_six_folders.py` against **`development/staging/`** only if something looks structurally wrong — never against live `data/`, and never as a multi-minute substitute for user testing.
    - Keep `development/` browsable: `staging/` is the isolated **data** tree only. Do not leave setup scripts or setup logs in `development/` root (use `data/artifacts/jobs/<label>/` or `_trash/…` per `AGENTS.md`).
-4. **Live verification AFTER promote (strictly read-only):**
-   - Confirm `/api/health` responds cleanly on the running pilot job.
-   - Run a read-only SQLite check confirming the project list loads from `data/annotator.db`.
-5. **Manifest & rollback integrity:** Target `versions/<YYYY-MM-DD>_<label>/release.json` contract records `git_commit`, `label`, timestamp, and checksums; verify checksums before restoring a snapshot on rollback. Retain 4 snapshots in `versions/` and move excess oldest snapshots to `_trash/`.
+4. **Force promote, no blocking health wait:** `promote_to_main.py` does **not** wait for idle clients/leases. It best-effort `scancel`s the prior pilot, swaps `main/platform`, submits a new pilot via `sbatch`, and returns. Do **not** poll `/api/health` as part of the ceremony. Optional manual health/SQLite checks are fine after the fact if the user asks.
+5. **Background `versions/` snapshot:** After `main/platform` is live, snapshot copy + checksum runs **detached** (log under `data/artifacts/jobs/snapshot-<YYYY-MM-DD>_<label>/`). Report “main updated” without waiting for the snapshot to finish. Retain 4 snapshots; prune oldest to `_trash/versions/`. Verify checksums before rollback restore.
 6. **`astroseg/` change handling:** `versions/` snapshots contain `platform/` only. Whenever a release also modifies `astroseg/`, explicitly sync `development/astroseg/` -> `main/astroseg/`, log the `astroseg` git commit, and warn the user that `promote_to_main.py rollback` only reverts `platform/`.
 
 ## Workflow Checklist
 
-- [ ] **Hard stop:** obtain explicit approval before `git push origin main` (QA targeted tests belong there, not at promote time).
-- [ ] **Upload:** pull GitHub `main` into cluster `development/` (only when the user asked to upload/sync; keep sparse excludes for `skills/` + `AGENTS.md` + `launcher/`). Confirm `platform/frontend/dist/index.html` is built; user may open `development/` to inspect app changes vs live.
-- [ ] Check active leases (`pixcell-cluster`) and wait for an idle window (or clear only the requester's lease when they explicitly asked to promote now).
-- [ ] **Hard stop (official version update):** obtain explicit approval from **Segev or Tal** before running `promote_to_main.py promote <label>` (or `rollback <snapshot>`). Skip full pytest re-runs.
-- [ ] **Run promote on a compute node via `sbatch` / `submit_job.py`** (`elscn.q`, log under `data/artifacts/jobs/<label>/`). **Never** leave a multi-minute promote/health loop on LoginServer — ELSC shares that node. `promote_to_main.py` probes pilot health with `srun --jobid <pilot> --overlap` after clearing `SLURM_*` so the check works from the outer promote job. Stop the live pilot first if the script reports wait-for-pilot (it refuses while `service.job` / clients are active). After success, enforce `habib-lab` group perms on `main/platform` and `versions/<snapshot>/` (`pixcell-cluster`).
-- [ ] Run read-only post-promote health + SQLite project-list check (short SSH only).
+- [ ] **One approval (routine version update):** When Segev/Tal approve a single “update the version” / push+sync+promote request, that approval covers `git push origin main`, `development/` sync, and `promote_to_main.py promote <label>`. Do not re-ask between those steps. Separate wording still needed if they only asked for one of those actions.
+- [ ] **Upload:** pull GitHub `main` into cluster `development/` (sparse excludes for `skills/` + `AGENTS.md` + `launcher/`). Confirm dist via `promote_to_main.py check`.
+- [ ] **Run promote on a compute node via `sbatch` / `submit_job.py`** (`elscn.q`, log under `data/artifacts/jobs/<label>/`). **Never** leave a long promote loop on LoginServer. Script force-promotes (no idle wait, no health poll); snapshot continues in background. After the swap returns, enforce `habib-lab` group perms on `main/platform` (`pixcell-cluster`); apply the same to `versions/<snapshot>/` once the background snapshot finishes.
+- [ ] Skip Independent Reviewer and full pytest for routine version updates. Skip blocking post-promote health unless the user asks.
 
 ## Mandatory Verification
 
-After promote (read-only live check):
-- Verify `/api/health` on the pilot node and read-only `SELECT count(*) FROM projects` on `data/annotator.db`.
+Before promote (seconds):
+```bash
+python3 <ROOT>/development/platform/scripts/promote_to_main.py check --root <ROOT>
+```
+(or the same script from `main/platform/scripts/` once present)
+
+After promote: no mandatory health wait. Optional short read-only `/api/health` or SQLite project-list check only if requested.
 
 ## Hard Stops
 
-**ALWAYS stop and ask** (approver for promote/rollback: **Segev or Tal**) before:
+**ALWAYS stop and ask** (approver for promote/rollback: **Segev or Tal**) before starting a release that writes to GitHub `main`, cluster `development/`, or cluster `main/` — unless that exact scope was already covered by one explicit approval in this turn:
 - Running `git push origin main`
 - Syncing / uploading into cluster `development/`
 - Writing to cluster `main/` (including syncing `astroseg/`)
-- Running `python3 main/platform/scripts/promote_to_main.py promote ...` or `rollback ...`
+- Running `python3 …/promote_to_main.py promote ...` or `rollback ...`

@@ -35,7 +35,7 @@ description: Independently reviews git diffs and runs PixCell test suites and si
    - Unintended binary bloat, DB files, or cache junk staged for commit
 4. **Two-tier test requirement (push ≠ promote):**
    - **Normal edits / before commit or `git push origin main`:** Run targeted `pytest` covering every touched subsystem; widen only when the diff spans many domains.
-   - **Promote `development/` → cluster `main/`:** Do **not** re-run hundreds of tests. Lab practice is that Segev/Tal already exercised the Development build before asking to promote. Hand off to `pixcell-release` for the clean promote (dist present, leases idle, `promote_to_main.py`, `versions/` snapshot, post-promote `/api/health`). Optional fast staging check (`verify_six_folders.py` on `development/staging/` only) is owned by release — never block promote waiting on a full suite.
+   - **Promote `development/` → cluster `main/` / routine version update:** Do **not** re-run hundreds of tests and do **not** require Independent Reviewer. Lab practice is that Segev/Tal already exercised the Development build. Hand off to `pixcell-release` for the fast promote (`promote_to_main.py check`, force promote, background `versions/` snapshot — no idle wait, no blocking health poll). Never block promote waiting on a full suite.
 
 ## Workflow Checklist
 
@@ -44,7 +44,7 @@ description: Independently reviews git diffs and runs PixCell test suites and si
 - [ ] Run the PixCell failure-mode audit checklist above (including top-level dir check).
 - [ ] Execute targeted test commands for the touched subsystems and record exact results.
 - [ ] Emit the verdict using [verdict.template.md](verdict.template.md).
-- [ ] If the user only asked to **promote**, skip this skill's full suite — do not invent a multi-minute pytest gate.
+- [ ] If the user only asked to **promote** / update the version, skip this skill entirely unless they explicitly asked for a review — do not invent a multi-minute pytest gate.
 
 ## Mandatory Verification Commands
 

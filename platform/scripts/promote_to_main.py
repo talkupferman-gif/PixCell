@@ -8,10 +8,9 @@ import os
 from pathlib import Path
 import re
 import shutil
-import sqlite3
 import subprocess
+import sys
 import tempfile
-import time
 
 
 def copy_platform(source, target):
@@ -21,39 +20,93 @@ def copy_platform(source, target):
         raise ValueError("Build the production frontend before promotion")
 
 
-def _env_without_slurm():
-    """Drop SLURM_* so a nested srun targets the pilot job, not this promote step."""
-    return {key: value for key, value in os.environ.items() if not key.startswith("SLURM_")}
-
-
-def pilot_health_ok(job, port, release_name):
-    """Probe /api/health inside the pilot allocation (works from another compute job).
-
-    The pilot binds 127.0.0.1 by default, so the check must run on the pilot node via
-    ``srun --jobid``. Clear SLURM_* first — otherwise an outer sbatch allocation makes
-    that srun hang. Never run this long promote loop on LoginServer.
-    """
-    check = subprocess.run(
-        [
-            "srun", f"--jobid={job}", "--overlap", "-n1", "--quiet",
-            "curl", "-fsS", "--max-time", "3",
-            f"http://127.0.0.1:{port}/api/health",
-        ],
-        capture_output=True,
-        text=True,
-        env=_env_without_slurm(),
-    )
-    if check.returncode != 0:
-        return False
-    try:
-        payload = json.loads(check.stdout)
-    except json.JSONDecodeError:
-        return False
-    return payload.get("release") == release_name
-
-
-def run(root, action, label):
+def fast_layout_check(root):
+    """Seconds-only six-folder + dist check used before routine promote."""
     root = root.resolve()
+    missing = [name for name in ("development", "main", "versions", "data", "models", "train")
+               if not (root / name).is_dir()]
+    if missing:
+        raise ValueError(f"Missing six-folder roots: {', '.join(missing)}")
+    current = root / "current"
+    if not current.exists() or current.resolve() != (root / "main").resolve():
+        raise ValueError("current must point at main")
+    dist = root / "development/platform/frontend/dist/index.html"
+    if not dist.is_file():
+        raise ValueError("Build development/platform/frontend/dist before promote")
+
+
+def write_version_snapshot(root, live, archive, name, label):
+    """Copy live platform into versions/<name>/ and prune to the last four snapshots."""
+    root = root.resolve()
+    versions = root / "versions"
+    versions.mkdir(parents=True, exist_ok=True)
+    if archive.exists():
+        raise ValueError(f"Snapshot exists: {name}")
+    with tempfile.TemporaryDirectory(dir=versions) as snap_tmp:
+        staged = Path(snap_tmp) / "snapshot"
+        copy_platform(live, staged / "platform")
+        manifest = dict(
+            release=name,
+            created=datetime.now(timezone.utc).isoformat(),
+            notes=label,
+            frontend_sha256=hashlib.sha256(
+                (live / "frontend/dist/index.html").read_bytes()).hexdigest(),
+        )
+        tree = hashlib.sha256()
+        for path in sorted((staged / "platform").rglob("*")):
+            if path.is_file():
+                tree.update(str(path.relative_to(staged)).encode() + b"\0"
+                            + hashlib.sha256(path.read_bytes()).digest())
+        manifest["platform_sha256"] = tree.hexdigest()
+        (staged / "release.json").write_text(json.dumps(manifest, indent=2))
+        staged.rename(archive)
+    snapshots = sorted(
+        (p for p in versions.iterdir()
+         if p.is_dir() and {f.name for f in p.iterdir()} == {"platform", "release.json"}),
+        key=lambda p: p.stat().st_mtime_ns,
+    )
+    for path in snapshots[:-4]:
+        dest = root / "_trash/versions"
+        dest.mkdir(parents=True, exist_ok=True)
+        path.rename(dest / path.name)
+
+
+def spawn_background_snapshot(root, name, label):
+    """Detach snapshot hashing so promote can return as soon as main/ is live."""
+    root = root.resolve()
+    jobs = root / "data/artifacts/jobs" / f"snapshot-{name}"
+    jobs.mkdir(parents=True, exist_ok=True)
+    log_path = jobs / "snapshot.log"
+    script = Path(__file__).resolve()
+    with log_path.open("w") as log:
+        subprocess.Popen(
+            [sys.executable, str(script), "write-snapshot", label, "--root", str(root),
+             "--snapshot-name", name],
+            stdout=log,
+            stderr=subprocess.STDOUT,
+            start_new_session=True,
+            cwd=str(root),
+        )
+    return log_path
+
+
+def _scancel_prior_pilot(state):
+    """Best-effort stop of the previous pilot so a forced promote can bind the port."""
+    for filename in ("service.job", "service.next"):
+        path = state / filename
+        if not path.is_file():
+            continue
+        job = path.read_text().strip()
+        if job:
+            subprocess.run(["scancel", job], check=False)
+
+
+def run(root, action, label, snapshot_name=None):
+    root = root.resolve()
+    if action == "check":
+        fast_layout_check(root)
+        print(f"Fast layout check OK at {root}")
+        return
     if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", label):
         raise ValueError("Use a simple release label")
     main = root / "main"
@@ -61,26 +114,31 @@ def run(root, action, label):
         raise ValueError("Complete the initial six-folder migration first")
     state = root / "data/runtime"
     versions = root / "versions"
-    name = datetime.now().strftime("%Y-%m-%d_") + label
+    name = snapshot_name or (datetime.now().strftime("%Y-%m-%d_") + label)
     archive = versions / name
+    live = main / "platform"
+
+    if action == "write-snapshot":
+        write_version_snapshot(root, live, archive, name, label)
+        print(f"Wrote snapshot {name}")
+        return
+
     source = (root / "development" if action == "promote" else versions / label) / "platform"
-    if action == "promote" and archive.exists():
-        raise ValueError(f"Snapshot exists: {name}")
+    if action == "promote":
+        fast_layout_check(root)
+        if archive.exists():
+            raise ValueError(f"Snapshot exists: {name}")
     if action == "rollback" and (not source.parent.is_dir() or
             {p.name for p in source.parent.iterdir()} != {"release.json", "platform"}):
         raise ValueError("Snapshot manifest is missing")
+
     with (state / "service.lock").open("a") as lock, tempfile.TemporaryDirectory(dir=main) as tmp:
         fcntl.flock(lock, fcntl.LOCK_EX)
         pending = Path(tmp) / "platform"
         copy_platform(source, pending)
-        ids = {(state / f).read_text().strip() for f in ("service.job", "service.next") if (state / f).is_file()}
-        with sqlite3.connect((root / "data/annotator.db").as_uri()+"?mode=ro", uri=True) as db:
-            ids.update(str(row[0]) for row in db.execute("SELECT scheduler_id FROM jobs WHERE scheduler_id IS NOT NULL"))
-        active = set(subprocess.check_output(["squeue", "-h", "-o", "%i"], text=True).split())
-        if active & ids or any(time.time() - f.stat().st_mtime < 1800 for f in (state / "clients").glob("*")):
-            raise RuntimeError("Wait for the pilot, clients and workers to finish")
+        # Force promote: do not wait for idle clients/workers; stop prior pilot if recorded.
+        _scancel_prior_pilot(state)
         old = Path(tmp) / "previous"
-        live = main / "platform"
         live.rename(old)
         job = None
         try:
@@ -90,53 +148,47 @@ def run(root, action, label):
                 "-J", "astroseg-pilot", "-o", str(state / "service-%j.log"),
                 str(live / "scripts/serve_pilot.sh"), str(main), str(state)], text=True).strip().split(";")[0]
             (state / "service.job").write_text(job + "\n")
-            port = (state / "port").read_text().strip() if (state / "port").exists() else "18780"
-            for _ in range(180):
-                status = subprocess.check_output(["squeue", "-h", "-j", job, "-o", "%T"], text=True).strip()
-                if not status:
-                    raise RuntimeError("Pilot exited before readiness")
-                if status == "RUNNING" and pilot_health_ok(job, port, main.name):
-                    break
-                time.sleep(5)
-            else:
-                raise RuntimeError("Pilot readiness timed out")
         except BaseException:
             if job:
                 subprocess.run(["scancel", job], check=True)
-                while job in subprocess.check_output(["squeue", "-h", "-o", "%i"], text=True).split():
-                    time.sleep(2)
             if live.exists():
                 live.rename(Path(tmp) / "failed")
             old.rename(live)
             raise
+        snap_log = None
         if action == "promote":
-            staged = Path(tmp) / "snapshot"
-            copy_platform(live, staged / "platform")
-            manifest = dict(release=name, created=datetime.now(timezone.utc).isoformat(), notes=label,
-                            frontend_sha256=hashlib.sha256((live / "frontend/dist/index.html").read_bytes()).hexdigest())
-            tree = hashlib.sha256()
-            for path in sorted((staged / "platform").rglob("*")):
-                if path.is_file():
-                    tree.update(str(path.relative_to(staged)).encode() + b"\0" + hashlib.sha256(path.read_bytes()).digest())
-            manifest["platform_sha256"] = tree.hexdigest()
-            (staged / "release.json").write_text(json.dumps(manifest, indent=2))
-            staged.rename(archive)
-            snapshots = sorted((p for p in versions.iterdir() if p.is_dir() and
-                                {f.name for f in p.iterdir()} == {"platform", "release.json"}),
-                               key=lambda p: p.stat().st_mtime_ns)
-            for p in snapshots[:-4]:
-                dest = root / "_trash/versions"
-                dest.mkdir(parents=True, exist_ok=True)
-                p.rename(dest / p.name)
-        print(f"Serving {source.parent.name} as main in Slurm job {job}")
+            snap_log = spawn_background_snapshot(root, name, label)
+        msg = f"Serving {source.parent.name} as main in Slurm job {job}"
+        if snap_log is not None:
+            msg += f"; versions snapshot {name} running in background ({snap_log})"
+        print(msg)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=["promote", "rollback"])
-    parser.add_argument("label")
+    parser.add_argument(
+        "action",
+        choices=["promote", "rollback", "check", "write-snapshot"],
+        help="promote/rollback swap main; check is a seconds-only layout gate; "
+             "write-snapshot is the detached versions/ worker",
+    )
+    parser.add_argument(
+        "label",
+        nargs="?",
+        default="",
+        help="Release label (promote/rollback/write-snapshot) or omitted for check",
+    )
     parser.add_argument("--root", type=Path, default=Path.cwd())
+    parser.add_argument(
+        "--snapshot-name",
+        default=None,
+        help="Full versions/ folder name for write-snapshot (YYYY-MM-DD_label)",
+    )
     args = parser.parse_args()
     os.umask(0o007)
-    run(args.root, args.action, args.label)
-
+    if args.action == "check":
+        run(args.root, args.action, "")
+    elif not args.label:
+        parser.error(f"{args.action} requires a label")
+    else:
+        run(args.root, args.action, args.label, snapshot_name=args.snapshot_name)

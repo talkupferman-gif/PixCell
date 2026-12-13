@@ -15,12 +15,12 @@ Keep slide sources in the configured external source directories. While people a
 
 ## Update or roll back
 
-Build and test the development frontend and backend. Run the following from the cluster project root in an idle window. Choose a descriptive label.
+Build and test the development frontend and backend. Prefer running promote via compute-node `sbatch` (not a long LoginServer loop). Optional seconds-only gate: `python3 main/platform/scripts/promote_to_main.py check`. Choose a descriptive label.
 
 ```sh
 python3 main/platform/scripts/promote_to_main.py promote tile-grid-update
 python3 main/platform/scripts/promote_to_main.py rollback YYYY-MM-DD_label
 ```
 
-Both commands start the pilot and check its health. Promotion archives the accepted platform. Rollback restores the selected platform against the same catalog and working annotations. Use a snapshot compatible with the current data format.
+Both commands force-swap `main/platform` and start a new pilot via `sbatch` without waiting for idle clients or `/api/health`. Promotion archives the accepted platform in the background under `versions/` after main is already live. Rollback restores the selected platform against the same catalog and working annotations. Use a snapshot compatible with the current data format.
 

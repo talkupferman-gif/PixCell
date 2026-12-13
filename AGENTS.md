@@ -25,12 +25,12 @@ These gates are mandatory when the work matches:
 ## Official Code-to-Cluster Workflow (GitHub-First)
 
 1. Edit and test locally in this repository.
-2. Run `pixcell-qa-review` on the `git diff` and **targeted** tests for touched subsystems.
-3. **Hard stop:** get explicit user approval before `git push origin main`. Default finish behavior is to **stop and wait** — never auto-push or auto-promote.
+2. For normal feature work before push: run `pixcell-qa-review` on the `git diff` and **targeted** tests. For a **routine version update** (user already assessed Development and asks to ship), skip Independent Reviewer / heavy tests.
+3. **Hard stop:** get explicit approval from **Segev or Tal** before writing to GitHub `main`, cluster `development/`, or live `main/`. One approval for “update the version” / push+sync+promote covers all three steps in that turn — do not re-ask between them. Never auto-push or auto-promote without that wording.
 4. **Upload / sync** (building copy only): pull GitHub `main` into cluster `development/` for **app trees only** (`platform/`, `astroseg/`, `tools/`, `docs/`, plus app root files such as `README.md` / `LAYOUT.md`). Do **not** treat `.cursor/skills/`, `AGENTS.md`, or `launcher/` as part of upload (`launcher/` ships only via `main/launcher/PixCell-Installer.zip`).
-5. Lab assesses the building copy in `development/` (and `development/staging/` as needed). That human/Development testing **is** the promote gate — do **not** re-run hundreds of pytest cases when asked to promote.
-6. **Official version update:** **Hard stop** — get explicit approval from **Segev or Tal**, then run a **clean** `platform/scripts/promote_to_main.py` on a **compute node** via `sbatch` / `submit_job.py` (never a long promote loop on LoginServer). Snapshot under `versions/`, install `development/platform` as live `main/platform`, restart pilot. Owned by `pixcell-release` + `pixcell-cluster` (leases, `habib-lab` perms). No full-suite re-test.
-7. Verify live service health (`/api/health`) and read-only SQLite access after promotion.
+5. Seconds-only gate: `platform/scripts/promote_to_main.py check` (six roots, `current` → `main`, `development/platform/frontend/dist/index.html`). Do **not** re-run hundreds of pytest cases or block on `verify_six_folders.py` for routine promotes.
+6. **Official version update:** run `platform/scripts/promote_to_main.py promote <label>` on a **compute node** via `sbatch` / `submit_job.py` (never a long loop on LoginServer). Script **force-promotes** (no idle-client wait), swaps `main/platform`, restarts pilot, and finishes the `versions/` snapshot **in the background** after main is already live. Target ceremony **2–5 minutes**. Owned by `pixcell-release` + `pixcell-cluster` (`habib-lab` perms).
+7. No mandatory post-promote health wait. Optional `/api/health` or read-only SQLite check only if the user asks.
 
 **Cluster agent rules (version-independent):** On ELSC, live `AGENTS.md` + a `skills/` mirror sit at the **project root** next to the six folders (synced from GitHub `.cursor/skills/`). Edits and syncs for agent rules go **only** there — never into `development/skills/` or `development/AGENTS.md`. Keep the `development/` checkout sparse so `skills/`, `AGENTS.md`, `launcher/`, and `.cursor/` stay absent from the building tree (skills remain in GitHub under `.cursor/skills/`; the Windows zip is updated under `main/launcher/` only).
 
@@ -70,6 +70,8 @@ Always **stop and ask the user** before:
 1. Writing to or modifying anything under cluster `main/` or `data/`.
 2. Running `platform/scripts/promote_to_main.py` (`promote` or `rollback`). Approver may be **Segev or Tal**.
 3. Pushing commits to GitHub `origin/main`.
+
+When Segev or Tal give **one** explicit approval that covers push + upload/sync + promote in the same request, that single approval satisfies items 1–3 for that release turn (still never write live `data/` without a separate ask).
 
 ## Strict Path Ownership Matrix
 

@@ -368,33 +368,18 @@ export default function AnnotationCanvas(props: Props) {
         }
         return;
       }
-      // Draw-box and select resize/move use plain left-drag (no Shift) with editorControls.
-      const boxDraw =
-        current.mode === "box" && !current.measuring && !e.ctrlKey;
-      const selectEdit =
-        current.mode === "select" &&
-        !e.ctrlKey &&
-        !current.measuring;
+      // Box-tile pointer model (quickBoxes): left-drag always pans; Shift+left edits the
+      // selected box; new boxes are created via right-click opposite corners only.
+      const tilePointers = !!(current.editorControls && current.quickBoxes);
       if (
-        (boxDraw || selectEdit) &&
+        tilePointers &&
         e.button === 0 &&
-        !current.readOnly &&
-        (current.mode === "box" || current.mode === "select")
+        e.shiftKey &&
+        !e.ctrlKey &&
+        !current.measuring &&
+        !current.readOnly
       ) {
         const p = imagePoint(e);
-        if (p && current.mode === "box") {
-          gesture = {
-            kind: "draw",
-            id: "draft",
-            start: p,
-            bounds: [p.x, p.y, p.x, p.y],
-            target: [p.x, p.y],
-            corner: 0,
-            preview: [p.x, p.y, p.x, p.y],
-            nextTarget: [p.x, p.y],
-          };
-          return;
-        }
         const box = current.boxes?.find((b) => b.id === current.selectedBoxId);
         if (p && box && current.onBoxChange) {
           const [x0, y0, x1, y1] = box.xyxy;
@@ -431,6 +416,74 @@ export default function AnnotationCanvas(props: Props) {
               nextTarget: [...target],
             };
             return;
+          }
+        }
+      }
+      // Legacy non-tile editors: left-drag draws in box mode; select mode edits without Shift.
+      if (!tilePointers) {
+        const boxDraw =
+          current.mode === "box" && !current.measuring && !e.ctrlKey;
+        const selectEdit =
+          current.mode === "select" &&
+          !e.ctrlKey &&
+          !current.measuring;
+        if (
+          (boxDraw || selectEdit) &&
+          e.button === 0 &&
+          !current.readOnly &&
+          (current.mode === "box" || current.mode === "select")
+        ) {
+          const p = imagePoint(e);
+          if (p && current.mode === "box") {
+            gesture = {
+              kind: "draw",
+              id: "draft",
+              start: p,
+              bounds: [p.x, p.y, p.x, p.y],
+              target: [p.x, p.y],
+              corner: 0,
+              preview: [p.x, p.y, p.x, p.y],
+              nextTarget: [p.x, p.y],
+            };
+            return;
+          }
+          const box = current.boxes?.find((b) => b.id === current.selectedBoxId);
+          if (p && box && current.onBoxChange) {
+            const [x0, y0, x1, y1] = box.xyxy;
+            const tolerance =
+              10 /
+              viewer.viewport.viewportToImageZoom(viewer.viewport.getZoom(true));
+            const corners = [
+              [x0, y0],
+              [x1, y0],
+              [x1, y1],
+              [x0, y1],
+            ];
+            const corner = corners.findIndex(
+              ([x, y]) => Math.hypot(x - p.x, y - p.y) < tolerance,
+            );
+            const target = box.target_xy || [(x0 + x1) / 2, (y0 + y1) / 2];
+            const kind =
+              corner >= 0
+                ? "resize"
+                : !current.hideTargets && Math.hypot(target[0] - p.x, target[1] - p.y) < tolerance
+                  ? "target"
+                  : p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1
+                    ? "move"
+                    : "";
+            if (kind) {
+              gesture = {
+                kind,
+                id: box.id,
+                start: p,
+                bounds: [...box.xyxy],
+                target: [...target],
+                corner,
+                preview: [...box.xyxy],
+                nextTarget: [...target],
+              };
+              return;
+            }
           }
         }
       }
@@ -613,7 +666,11 @@ export default function AnnotationCanvas(props: Props) {
         if (point) propsRef.current.onPoint?.([point.x, point.y]);
         return;
       }
-      if (propsRef.current.mode !== "select" && !propsRef.current.quickBoxes)
+      if (
+        propsRef.current.mode !== "select" &&
+        propsRef.current.mode !== "box" &&
+        !propsRef.current.quickBoxes
+      )
         return;
       if (strokeRef.current) return;
       const p = imagePoint(e);

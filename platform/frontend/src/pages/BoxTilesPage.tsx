@@ -440,45 +440,14 @@ export default function BoxTilesPage() {
           {proposal && !proposal.id.startsWith("error/") && <div>{proposal.run && `Confidence ${proposal.score.toFixed(3)}`} {proposal.reviewed ?
             <button onClick={()=>setActiveId(proposal.owner)}>Open saved cell’s tile</button> : <>
             <button disabled={tile.complete||busy} onClick={()=>void acceptProposal(proposal)}>Accept</button>
-            <button disabled={tile.complete||busy} onClick={()=>{setReviewing(proposal);setTool("box");}}>Redraw and accept</button>
+            <button disabled={tile.complete||busy} onClick={()=>{setReviewing(proposal);setEditBox("");ruler.deactivate();setTool("select");}}>Redraw and accept</button>
             <button disabled={tile.complete||busy} onClick={()=>decide(proposal,"reject").catch(e=>setError(e.message))}>Reject</button></>}</div>}
           <div className="toolbar guest-hidden">
-            <button
-              type="button"
-              className={!ruler.active && tool === "box" ? "active" : ""}
-              disabled={tile.complete || busy}
-              onClick={() => {
-                setReviewing(null);
-                setEditBox("");
-                ruler.deactivate();
-                setTool("box");
-              }}
-            >
-              Draw box
-            </button>
-            <button
-              type="button"
-              className={!ruler.active && tool === "select" ? "active" : ""}
-              onClick={() => {ruler.deactivate(); setTool("select");}}
-            >
-              Select / move
-            </button>
             <button type="button" disabled={!selectedBox || busy || tile.complete} onClick={() => void deleteSelected(selected)}>
               Delete
             </button>
-            <button
-              type="button"
-              disabled={!selectedBox || tile.complete}
-              onClick={() => {
-                if (!selectedBox || !tile) return;
-                setEditBox(selectedBox.id);
-                ruler.deactivate();
-                setTool("box");
-              }}
-            >
-              Redraw
-            </button>
-            {editBox && <span className="target-hint">Redraw: drag a new rectangle (or right-click opposite corners).</span>}
+            {editBox && <span className="target-hint">Redraw: right-click opposite corners.</span>}
+            {reviewing && !editBox && <span className="target-hint">Redraw proposal: right-click opposite corners.</span>}
           </div>
 
           <EditorTools ruler={ruler} path={tileLink} bounds={"Origin (" + tile.x + ", " + tile.y + "), " + tile.width + " × " + tile.height + " px"}
@@ -486,7 +455,7 @@ export default function BoxTilesPage() {
             editable={editable}
             undo={undo}
             redo={redo}
-            help="Draw box with left-drag or right-click opposite corners. Click a corner of a selected box to resize · drag inside to move. Ctrl+click deletes a box. Ctrl+Z / Ctrl+Y undo / redo."/>
+            help="Left-drag pans. Right-click opposite corners to draw a box. Click inside a box to select it. Shift+drag moves a selected box; Shift+drag a corner resizes. Ctrl+click deletes. Ctrl+Z / Ctrl+Y undo / redo."/>
 
           <div className="cascade-view">
             <AnnotationCanvas
@@ -502,7 +471,7 @@ export default function BoxTilesPage() {
                 const hit = hits.find(b => b.id === selected) || hits[hits.length-1];
                 if (hit) void deleteSelected(hit.id);
               }}
-              mode={tool}
+              mode="select"
               readOnly={isGuest() || busy || tile.complete}
               cells={[]}
               selectedIds={[]}
@@ -515,10 +484,10 @@ export default function BoxTilesPage() {
               hideTargets
               region={{ x: tile.x, y: tile.y, width: tile.width, height: tile.height }}
               onBoxDrawStart={() => {
-                if (tool !== "box") setEditBox("");
+                setEditBox("");
                 setSelected("");
                 ruler.deactivate();
-                setTool("box");
+                setTool("select");
               }}
               onBoxSelect={(id) => {
                 if (id === "draft") return;

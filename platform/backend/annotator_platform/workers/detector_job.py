@@ -107,8 +107,26 @@ def run(directory):
                 closing(sqlite3.connect(output / "boxes.sqlite")) as new,
             ):
                 old.backup(new)
+        progress_path = directory / "progress.json"
+
+        def write_progress(done, total):
+            fraction = float(done) / float(total) if total else 1.0
+            progress_path.write_text(
+                json.dumps(
+                    {"done": int(done), "total": int(total), "fraction": fraction}
+                ),
+                encoding="utf-8",
+            )
+
+        write_progress(0, max(1, sum(1 for _t, rect in config["tiles"] for _ in windows(rect))))
         with openslide.OpenSlide(config["slide"]) as slide:
-            infer(slide, detector, config["tiles"], output / "boxes.sqlite")
+            infer(
+                slide,
+                detector,
+                config["tiles"],
+                output / "boxes.sqlite",
+                progress_cb=write_progress,
+            )
         result = dict(
             kind="cascade_predict", action=action, path=str(output / "boxes.sqlite")
         )

@@ -43,6 +43,7 @@ export function Part1StackModels({
   const [busy, setBusy] = useState(false);
   const [threshold, setThreshold] = useState(0.4);
   const [watching, setWatching] = useState<string[]>([]);
+  const [watchInfo, setWatchInfo] = useState<Record<string, { status: string; phase?: string; progress?: number | null; windows_done?: number; windows_total?: number; error?: string }>>({});
 
   async function refresh() {
     const catalog = await api<{ models: Model[] }>("/api/models?stage=part1");
@@ -59,9 +60,24 @@ export function Part1StackModels({
 
   useEffect(() => {
     if (!watching.length) return;
-    const timer = setInterval(() => {
-      Promise.all(watching.map((id) => api<{ id: string; status: string; error?: string }>(`/api/part1/runs/${id}`)))
+    const poll = () => {
+      Promise.all(
+        watching.map((id) =>
+          api<{
+            id: string;
+            status: string;
+            error?: string;
+            phase?: string;
+            progress?: number | null;
+            windows_done?: number;
+            windows_total?: number;
+          }>(`/api/part1/runs/${id}`),
+        ),
+      )
         .then((rows) => {
+          const next: typeof watchInfo = {};
+          for (const r of rows) next[r.id] = r;
+          setWatchInfo(next);
           const done = rows.filter((r) => r.status === "completed" || r.status === "failed" || r.status === "canceled");
           if (done.length) {
             for (const r of done) {
@@ -77,7 +93,9 @@ export function Part1StackModels({
           }
         })
         .catch(() => {});
-    }, 4000);
+    };
+    poll();
+    const timer = setInterval(poll, 2500);
     return () => clearInterval(timer);
   }, [watching.join("|")]);
 
@@ -188,7 +206,24 @@ export function Part1StackModels({
             </button>
             <Link to={`/projects/${projectId}/train`}>Train model</Link>
           </div>
-          {watching.length > 0 && <p className="muted">Watching {watching.length} run(s)…</p>}
+          {watching.length > 0 && (
+            <div className="muted" style={{ display: "grid", gap: "0.25rem" }}>
+              {watching.map((id) => {
+                const info = watchInfo[id];
+                const phase = (info?.phase || info?.status || "queued").toLowerCase();
+                const pct =
+                  info?.progress != null && Number.isFinite(info.progress)
+                    ? Math.round(Math.max(0, Math.min(1, info.progress)) * 100)
+                    : null;
+                let label = `${id.slice(0, 8)} · ${phase}`;
+                if (pct != null) label += ` · ${pct}%`;
+                if ((info?.windows_total || 0) > 0) {
+                  label += ` (${info?.windows_done ?? 0}/${info?.windows_total})`;
+                }
+                return <p key={id} style={{ margin: 0 }}>{label}</p>;
+              })}
+            </div>
+          )}
         </div>
       )}
     </div>

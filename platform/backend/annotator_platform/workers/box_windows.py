@@ -49,7 +49,17 @@ def iou(a, b):
     )
 
 
-def infer(slide, detector, tiles, path):
+def infer(slide, detector, tiles, path, progress_cb=None):
+    tile_list = list(tiles)
+    planned = []
+    for tile_id, rect in tile_list:
+        for window in windows(rect):
+            planned.append((tile_id, window))
+    total = max(1, len(planned))
+    done = 0
+    if progress_cb:
+        progress_cb(0, total)
+
     with closing(sqlite3.connect(path)) as db:
         db.executescript("""
             CREATE TABLE IF NOT EXISTS raw(id INTEGER PRIMARY KEY, window TEXT, x0,y0,x1,y1,score REAL);
@@ -59,16 +69,24 @@ def infer(slide, detector, tiles, path):
             CREATE VIRTUAL TABLE IF NOT EXISTS spatial USING rtree(id,x0,x1,y0,y1);
             CREATE TABLE IF NOT EXISTS metadata(key TEXT PRIMARY KEY, value TEXT);
         """)
-        for tile_id, rect in tiles:
+        for tile_id, rect in tile_list:
             if db.execute(
                 "select 1 from completed where tile=?", (tile_id,)
             ).fetchone():
+                # Count skipped completed tiles as finished for progress.
+                skipped = sum(1 for _ in windows(rect))
+                done += skipped
+                if progress_cb:
+                    progress_cb(done, total)
                 continue
             for window in windows(rect):
                 key = ",".join(map(str, window))
                 if db.execute(
                     "select 1 from processed where window=?", (key,)
                 ).fetchone():
+                    done += 1
+                    if progress_cb:
+                        progress_cb(done, total)
                     continue
                 proposals = detector.predict(slide_window(slide, window))
                 with db:
@@ -80,6 +98,9 @@ def infer(slide, detector, tiles, path):
                                 (key, *native, score),
                             )
                     db.execute("insert into processed values(?)", (key,))
+                done += 1
+                if progress_cb:
+                    progress_cb(done, total)
             with db:
                 db.execute("insert into completed values(?)", (tile_id,))
         # Publish reconciled identities atomically. The raw query and its window remain immutable.
@@ -101,3 +122,5 @@ def infer(slide, detector, tiles, path):
                         "insert into spatial values(?,?,?,?,?)", (ident, a, c, b, d)
                     )
             db.execute("insert or replace into metadata values('ready','1')")
+    if progress_cb:
+        progress_cb(total, total)

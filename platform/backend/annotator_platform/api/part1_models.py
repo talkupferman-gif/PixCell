@@ -102,6 +102,63 @@ def list_runs(stack_id: str, db: Session = Depends(get_db)):
     return part1_runs.list_stack_runs(db, stack)
 
 
+def _run_progress(job: Job, cfg: dict[str, Any]) -> dict[str, Any]:
+    """Queue/running phase plus window fraction from worker progress.json or sqlite."""
+    status = str(job.status or "")
+    phase = status if status else "waiting"
+    windows_done = 0
+    windows_total = 0
+    fraction = float(job.progress or 0.0)
+    if status == "completed":
+        fraction = 1.0
+    workdir = Path(job.output_path).parent if job.output_path else None
+    if workdir:
+        progress_path = workdir / "progress.json"
+        if progress_path.is_file():
+            try:
+                payload = json.loads(progress_path.read_text(encoding="utf-8"))
+                windows_done = int(payload.get("done") or 0)
+                windows_total = int(payload.get("total") or 0)
+                if payload.get("fraction") is not None:
+                    fraction = float(payload["fraction"])
+            except (OSError, ValueError, TypeError, json.JSONDecodeError):
+                pass
+        elif status == "running":
+            sqlite_path = workdir / "output" / "boxes.sqlite"
+            if sqlite_path.is_file():
+                try:
+                    with closing(sqlite3.connect(f"file:{sqlite_path}?mode=ro", uri=True)) as conn:
+                        windows_done = int(
+                            conn.execute("select count(*) from processed").fetchone()[0]
+                        )
+                except (OSError, sqlite3.Error):
+                    windows_done = 0
+    if windows_total <= 0 and cfg.get("tiles"):
+        # Approximate planned windows (1024 / stride 768) without importing the worker.
+        size, stride = 1024, 768
+
+        def _starts(length: int) -> int:
+            if length <= size:
+                return 1
+            return len([*range(0, length - size, stride), length - size])
+
+        for _tile_id, rect in cfg.get("tiles") or []:
+            if not isinstance(rect, (list, tuple)) or len(rect) < 4:
+                continue
+            _x, _y, w, h = rect[:4]
+            windows_total += _starts(int(w)) * _starts(int(h))
+    if windows_total > 0 and status == "running" and fraction <= 0 and windows_done:
+        fraction = windows_done / windows_total
+    if status in {"waiting", "queued"}:
+        fraction = 0.0
+    return dict(
+        phase=phase,
+        progress=max(0.0, min(1.0, fraction)),
+        windows_done=windows_done,
+        windows_total=windows_total,
+    )
+
+
 @router.get("/part1/runs/{run_id}")
 def get_run(run_id: str, db: Session = Depends(get_db)):
     job = db.get(Job, run_id)
@@ -111,6 +168,8 @@ def get_run(run_id: str, db: Session = Depends(get_db)):
     if not part1_runs.is_part1_run(cfg):
         raise HTTPException(404, "Run unavailable")
     job = refresh_job_status(db, job)
+    cfg = json.loads(job.config_json or "{}")
+    progress = _run_progress(job, cfg)
     return dict(
         id=job.id,
         status=job.status,
@@ -123,6 +182,7 @@ def get_run(run_id: str, db: Session = Depends(get_db)):
         total=len(cfg.get("tiles") or []),
         error=job.error_message,
         created_at=job.created_at.isoformat() if job.created_at else None,
+        **progress,
     )
 
 

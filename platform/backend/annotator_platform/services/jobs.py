@@ -182,6 +182,15 @@ def _refresh_job_status(db: Session, job: Job) -> Job:
         st = get_scheduler().status(job.scheduler_id)
         if st in {"queued", "running"}:
             job.status = JobStatus(st)
+            if workdir and st == "running":
+                progress_path = workdir / "progress.json"
+                if progress_path.is_file():
+                    try:
+                        payload = json.loads(progress_path.read_text(encoding="utf-8"))
+                        if payload.get("fraction") is not None:
+                            job.progress = float(payload["fraction"])
+                    except (OSError, ValueError, TypeError, json.JSONDecodeError):
+                        pass
         elif st in {"failed", "canceled"}:
             job.status = JobStatus.failed if st == "failed" else JobStatus.canceled
             job.error_message = "Scheduler reported " + st

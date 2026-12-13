@@ -29,18 +29,14 @@ export default function ModelsPage() {
   }, []);
 
   async function remove(model: Model) {
-    if (model.seed) {
-      setError("Seed / base models cannot be deleted.");
-      return;
-    }
-    if (
-      !confirm(
-        `Delete model “${model.name}” everywhere? This removes its weights and all runs/masks from every project.`,
-      )
-    ) {
+    const seedNote = model.seed
+      ? " This is a seed/base model — it will be hidden from the app (shared runtime weights are kept on disk)."
+      : " This removes its published weights and all runs/masks from every project.";
+    if (!confirm(`Delete model “${model.name}” everywhere?${seedNote}`)) {
       return;
     }
     try {
+      setError("");
       await api(`/api/models/part1/${model.id}?remove_boxes=true`, { method: "DELETE" });
       setStatus(`Deleted ${model.name}`);
       await refresh();
@@ -73,11 +69,9 @@ export default function ModelsPage() {
                     metrics available
                   </span>
                 )}
-                {!m.seed && (
-                  <button type="button" onClick={() => void remove(m)}>
-                    Delete
-                  </button>
-                )}
+                <button type="button" onClick={() => void remove(m)}>
+                  Delete
+                </button>
               </li>
             ))}
           </ul>

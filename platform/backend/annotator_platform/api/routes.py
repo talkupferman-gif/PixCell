@@ -214,7 +214,8 @@ MANAGER_ROUTES = {
     ("POST", "/stacks/{stack_id}/part1/runs"),
     ("DELETE", "/part1/runs/{run_id}"),
     ("POST", "/stacks/{stack_id}/part1/runs/{run_id}/commit"),
-    ("DELETE", "/models/part1/{model_id}"),
+    # Global Part-1 model delete is app-scoped (model.project_id is often NULL), so it
+    # must not require a project owner role — any authenticated non-guest may delete.
     ("POST", "/detection-tiles/{tile_id}/detector-runs"),
     ("POST", "/detection-tiles/{tile_id}/detector-runs/{job_id}/retry"),
     # Stack-wide changes to every tile of a run. Tile-level commit and delete stay open to editors.

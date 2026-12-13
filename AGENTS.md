@@ -19,7 +19,7 @@ PixCell is the lab's astrocyte and microglia annotation and segmentation platfor
 These gates are mandatory when the work matches:
 
 - **Before any commit proposal or `git push origin main`:** load and run `pixcell-qa-review` (targeted tests for the diff — not a full-suite promote gate).
-- **Any ELSC / Slurm / live-path / SSH cluster work:** load `pixcell-cluster`.
+- **Any ELSC / Slurm / live-path / SSH cluster work:** load `pixcell-cluster` and follow user-skill `submit-job-cluster` SSH safety (batch SSH, never kill mid-call, **always** end with `cluster_ssh_check.ps1 -Clean` — Cursor agents otherwise leave stale `@notty` sessions that fill the 160-process login cap).
 - **Any upload/sync into cluster `development/` or official promote/rollback:** load `pixcell-release`.
 
 ## Official Code-to-Cluster Workflow (GitHub-First)
@@ -27,7 +27,7 @@ These gates are mandatory when the work matches:
 1. Edit and test locally in this repository.
 2. For normal feature work before push: run `pixcell-qa-review` on the `git diff` and **targeted** tests. For a **routine version update** (user already assessed Development and asks to ship), skip Independent Reviewer / heavy tests.
 3. **Hard stop:** get explicit approval from **Segev or Tal** before writing to GitHub `main`, cluster `development/`, or live `main/`. One approval for “update the version” / push+sync+promote covers all three steps in that turn — do not re-ask between them. Never auto-push or auto-promote without that wording.
-4. **Upload / sync** (building copy only): pull GitHub `main` into cluster `development/` for **app trees only** (`platform/`, `astroseg/`, `tools/`, `docs/`, plus app root files such as `README.md` / `LAYOUT.md`). Do **not** treat `.cursor/skills/`, `AGENTS.md`, or `launcher/` as part of upload (`launcher/` ships only via `main/launcher/PixCell-Installer.zip`).
+4. **Upload / sync** (building copy only): pull GitHub `main` into cluster `development/` for **app trees only** (`platform/`, `astroseg/`, `tools/`, `docs/`, plus app root files such as `README.md` / `LAYOUT.md`). Do **not** treat `.cursor/skills/`, `AGENTS.md`, or `launcher/` as part of upload (`launcher/` ships only via `main/launcher/PixCell-Installer.zip`). Configure sparse-checkout **only on the cluster** (`git sparse-checkout set --no-cone …`); never rewrite `.git/info/sparse-checkout` from Windows (literal-`n` corruption empties `platform/scripts/` and breaks Dev Open with exit 127). After sync, require `development/platform/scripts/start_pilot.sh` on disk.
 5. Seconds-only gate: `platform/scripts/promote_to_main.py check` (six roots, `current` → `main`, `development/platform/frontend/dist/index.html`). Do **not** re-run hundreds of pytest cases or block on `verify_six_folders.py` for routine promotes.
 6. **Official version update:** run `platform/scripts/promote_to_main.py promote <label>` on a **compute node** via `sbatch` / `submit_job.py` (never a long loop on LoginServer). Script **force-promotes** (no idle-client wait), swaps `main/platform`, restarts pilot, and finishes the `versions/` snapshot **in the background** after main is already live. Target ceremony **2–5 minutes**. Owned by `pixcell-release` + `pixcell-cluster` (`habib-lab` perms).
 7. No mandatory post-promote health wait. Optional `/api/health` or read-only SQLite check only if the user asks.

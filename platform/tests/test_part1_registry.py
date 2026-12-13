@@ -107,3 +107,95 @@ def test_models_api_part1(client, auth_header):
     assert body["stage"] == "part1"
     assert "families" in body
     assert len(body["families"]) == 4
+
+
+def test_list_models_dedupes_seeds_and_hides_cellfinder(part1_settings, tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("ANNOTATOR_ALLOW_INSECURE_DEFAULTS", "1")
+    from annotator_platform.db import session as db_session
+    from annotator_platform.db.models import ModelRegistry
+    from annotator_platform.services.part1 import registry
+
+    db_session.init_db(reset=True)
+    assert db_session.SessionLocal is not None
+    with db_session.SessionLocal() as db:
+        db.add(
+            ModelRegistry(
+                id="seed-global-yolo11",
+                project_id=None,
+                name="YOLO11m · COCO seed (fine-tunable)",
+                architecture="yolo11",
+                checkpoint_format="yolo11",
+                checkpoint_path=str(tmp_path / "yolo11m.pt"),
+                metrics_json=json.dumps({"seed": True, "stage": "part1"}),
+            )
+        )
+        db.add(
+            ModelRegistry(
+                id="seed-project-yolo11",
+                project_id="proj-1",
+                name="YOLO11m · COCO seed (fine-tunable)",
+                architecture="yolo11",
+                checkpoint_format="yolo11",
+                checkpoint_path=str(tmp_path / "yolo11m.pt"),
+                metrics_json=json.dumps({"seed": True, "stage": "part1"}),
+            )
+        )
+        db.add(
+            ModelRegistry(
+                id="cellfinder-legacy",
+                project_id=None,
+                name="cellfinder-nuclei",
+                architecture="cellfinder",
+                checkpoint_format="cellfinder",
+                checkpoint_path=str(tmp_path / "cf.pt"),
+                metrics_json=json.dumps({"seed": True, "stage": "part1"}),
+            )
+        )
+        db.add(
+            ModelRegistry(
+                id="pub-project",
+                project_id="proj-1",
+                name="lab-astro-v1",
+                architecture="yolo11",
+                checkpoint_format="yolo11",
+                checkpoint_path=str(tmp_path / "child.pt"),
+                metrics_json=json.dumps({"seed": False, "stage": "part1"}),
+            )
+        )
+        db.commit()
+        listed = registry.list_models(db)["models"]
+        names = [m["name"] for m in listed]
+        ids = [m["id"] for m in listed]
+        assert ids.count("seed-global-yolo11") + ids.count("seed-project-yolo11") == 1
+        assert "seed-global-yolo11" in ids
+        assert "lab-astro-v1" in names
+        assert not any("cellfinder" in (m["name"] or "").lower() for m in listed)
+        assert not any((m["architecture"] or "").startswith("cellfinder") for m in listed)
+
+
+def test_delete_seed_model_soft_hides(part1_settings, tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("ANNOTATOR_ALLOW_INSECURE_DEFAULTS", "1")
+    from annotator_platform.db import session as db_session
+    from annotator_platform.db.models import ModelRegistry
+    from annotator_platform.services.part1 import registry
+
+    db_session.init_db(reset=True)
+    assert db_session.SessionLocal is not None
+    with db_session.SessionLocal() as db:
+        db.add(
+            ModelRegistry(
+                id="seed-to-delete",
+                project_id=None,
+                name="YOLO11m · COCO seed (fine-tunable)",
+                architecture="yolo11",
+                checkpoint_format="yolo11",
+                checkpoint_path=str(tmp_path / "yolo11m.pt"),
+                metrics_json=json.dumps({"seed": True, "stage": "part1"}),
+            )
+        )
+        db.commit()
+        out = registry.delete_model(db, "seed-to-delete", remove_boxes=True)
+        assert out.get("seed") is True
+        assert out.get("weights_deleted") is False
+        listed = registry.list_models(db)["models"]
+        assert all(m["id"] != "seed-to-delete" for m in listed)

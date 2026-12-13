@@ -89,6 +89,15 @@ def ensure_seed_models(db: Session) -> None:
         path = runtime / filename
         if not path.is_file():
             continue
+        # Honor soft-deleted seeds (and avoid duplicate families): any seed row for
+        # this architecture means do not insert another, even if the id differs.
+        existing_seed = False
+        for row in db.scalars(select(ModelRegistry).where(ModelRegistry.architecture == family)):
+            if _metrics(row).get("seed"):
+                existing_seed = True
+                break
+        if existing_seed:
+            continue
         sha = _digest(path)
         ident = str(uuid.uuid5(uuid.NAMESPACE_URL, f"pixcell/part1/seed/{family}/{sha}"))
         if db.get(ModelRegistry, ident) is not None:
@@ -187,6 +196,17 @@ def _read_last_metrics(folder: Path) -> dict[str, Any]:
         return {}
 
 
+def _prefer_model(a: ModelRegistry, b: ModelRegistry) -> ModelRegistry:
+    """Prefer global (project_id NULL), then newer created_at."""
+    a_global = a.project_id is None
+    b_global = b.project_id is None
+    if a_global != b_global:
+        return a if a_global else b
+    a_ts = a.created_at or datetime.min
+    b_ts = b.created_at or datetime.min
+    return a if a_ts >= b_ts else b
+
+
 def list_models(db: Session, *, stage: str = STAGE) -> dict[str, Any]:
     if stage == "part2":
         root = models_part2_root()
@@ -194,14 +214,24 @@ def list_models(db: Session, *, stage: str = STAGE) -> dict[str, Any]:
         return dict(stage="part2", families=[], models=[], message="Part 2 models are not available yet.")
     ensure_seed_models(db)
     ensure_published_models(db)
-    models = []
+    chosen: dict[tuple[str, str], ModelRegistry] = {}
     for m in db.scalars(select(ModelRegistry).order_by(ModelRegistry.created_at.desc())):
         if not is_part1(m):
             continue
-        if m.project_id is not None and not is_seed(m):
-            # Legacy project-scoped detectors are ignored in the new global registry UI.
-            # Seeds may have been registered per-project previously; prefer global seeds.
+        if _is_legacy_cellfinder(m):
             continue
+        meta = _metrics(m)
+        if meta.get("seed"):
+            key = ("seed", m.architecture or m.name)
+        else:
+            key = ("pub", m.name)
+        prev = chosen.get(key)
+        chosen[key] = m if prev is None else _prefer_model(prev, m)
+    models = []
+    for m in sorted(
+        chosen.values(),
+        key=lambda row: (0 if _metrics(row).get("seed") else 1, (row.name or "").lower()),
+    ):
         meta = _metrics(m)
         models.append(
             dict(
@@ -212,34 +242,12 @@ def list_models(db: Session, *, stage: str = STAGE) -> dict[str, Any]:
                 seed=bool(meta.get("seed")),
                 finetunable=bool(meta.get("finetunable", True)),
                 coco_seed=m.architecture in COCO_SEEDS and bool(meta.get("seed")),
-                metrics=meta.get("last_metrics") or {k: v for k, v in meta.items() if k not in {"deleted", "sha256"}},
+                metrics=meta.get("last_metrics")
+                or {k: v for k, v in meta.items() if k not in {"deleted", "sha256"}},
                 checkpoint_path=m.checkpoint_path,
                 parent=m.parent_model_id,
             )
         )
-    # Also include legacy project seeds if no global seed for that family exists yet
-    seen_families = {m["architecture"] for m in models if m.get("seed")}
-    for m in db.scalars(select(ModelRegistry)):
-        meta = _metrics(m)
-        if not meta.get("seed") or m.architecture in seen_families or m.architecture not in PRETRAINED:
-            continue
-        if meta.get("deleted"):
-            continue
-        models.append(
-            dict(
-                id=m.id,
-                name=m.name,
-                architecture=m.architecture,
-                label=LABELS.get(m.architecture, m.architecture),
-                seed=True,
-                finetunable=True,
-                coco_seed=m.architecture in COCO_SEEDS,
-                metrics={},
-                checkpoint_path=m.checkpoint_path,
-                parent=None,
-            )
-        )
-        seen_families.add(m.architecture)
     return dict(stage=STAGE, families=family_listing(), models=models)
 
 
@@ -370,10 +378,9 @@ def delete_model(db: Session, model_id: str, *, remove_boxes: bool = True) -> di
     meta = _metrics(model)
     if meta.get("deleted"):
         return dict(runs=0, removed=0, kept=0, weights_deleted=False, already_deleted=True)
-    if meta.get("seed") and not _is_legacy_cellfinder(model):
-        raise PermissionError("Seed / base models cannot be deleted")
 
     name = model.name
+    seed = bool(meta.get("seed"))
     # All predict jobs that used this model
     jobs = []
     for job in db.scalars(select(Job).where(Job.kind == "predict")):
@@ -385,7 +392,7 @@ def delete_model(db: Session, model_id: str, *, remove_boxes: bool = True) -> di
                 raise RuntimeError("Cancel or wait for active runs before deleting this model")
             jobs.append((job, cfg))
 
-    out = dict(runs=0, removed=0, kept=0, weights_deleted=False)
+    out = dict(runs=0, removed=0, kept=0, weights_deleted=False, seed=seed)
     jobs_root = get_settings().storage_path("jobs")
     for job, cfg in jobs:
         done = results.delete_run(db, job, cfg, remove_boxes, jobs_root)
@@ -397,8 +404,9 @@ def delete_model(db: Session, model_id: str, *, remove_boxes: bool = True) -> di
     if remove_boxes:
         out["boxes_stripped"] = _strip_boxes_for_model(db, model)
 
+    # Never delete shared runtime seed checkpoints — only published models/part1/<name>/.
     folder = models_part1_root() / name
-    if folder.is_dir() and not meta.get("seed"):
+    if folder.is_dir() and not seed:
         shutil.rmtree(folder, ignore_errors=True)
         out["weights_deleted"] = True
 

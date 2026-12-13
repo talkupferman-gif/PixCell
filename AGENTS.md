@@ -51,6 +51,18 @@ Project root on ELSC: `/ems/elsc-labs/habib-n/tal.kupferman/Project_Annotation_P
 - **Stop and ask** before creating any **new top-level home** outside that set.
 - Planned extras mentioned in skills (`docs/decisions/`, `platform/scripts/bench/`, `data/artifacts/benchmarks/`, `docs/researchers/`, `docs/developers/`, `skills/*/scripts/check_docs.py`, etc.) stay as **plans only**. Create them only when the user explicitly asks for that work.
 
+## Visible Tree Cleanliness (No Leftover Helpers/Logs)
+
+Keep browsable trees tidy. Agents must **not** leave helper scripts, one-off installers, or job logs where people browse the project.
+
+- **Forbidden drop zones** for temp helpers/logs: project root, `development/` root, `main/` root, `models/`, `train/` root, and next to `AGENTS.md` / `LAYOUT.md` / `README.md`.
+- **Allowed homes for ephemeral cluster work:**
+  - Slurm / one-off job logs and helper scripts → `data/artifacts/jobs/<job_id_or_label>/` (create the folder first), **or** `_trash/<YYYY-MM-DD>_<label>/` if the artifact is disposable
+  - Pilot service logs → `data/runtime/service-%j.log` only
+  - Training run logs → under that run’s `train/<YYYY-MM-DD>_HHMM_<label>/`
+- After a one-off finishes, **remove or quarantine** uploaded helper scripts from any visible tree (prefer move to `_trash/…`). Do not leave `_setup_*.sh`, `*-setup*.log`, or similar beside `development/staging/` or source folders.
+- `development/staging/` holds the **staging data tree only** (`config.yaml`, `annotator.db`, `working/`, `artifacts/`, …) — not setup scripts or setup logs.
+
 ## Universal Hard-Stop Gates
 
 Always **stop and ask the user** before:

@@ -43,6 +43,7 @@ Root `AGENTS.md` / `skills/` sync on the cluster is optional rule housekeeping �
    - Require built `platform/frontend/dist/index.html`.
    - Require `PASS` (or user-accepted `PASS WITH WARNINGS`) from `pixcell-qa-review`.
    - Run `platform/scripts/verify_six_folders.py` **only against `development/staging/`** (never against live `data/` — the script writes a test mask stroke and explicitly asserts `development/staging`).
+   - Keep `development/` browsable: `staging/` is the isolated **data** tree only. Do not leave setup scripts or setup logs in `development/` root (use `data/artifacts/jobs/<label>/` or `_trash/…` per `AGENTS.md`).
 4. **Live verification AFTER promote (strictly read-only):**
    - Confirm `/api/health` responds cleanly on the running pilot job.
    - Run a read-only SQLite check confirming the project list loads from `data/annotator.db`.

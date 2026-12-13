@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 export type PixelPoint = { x: number; y: number };
 
@@ -8,12 +8,6 @@ export function useRuler(scope: string) {
   const clear = () => setPoints([]);
   const deactivate = () => { clear(); setActive(false); };
   useEffect(() => { deactivate(); }, [scope]);
-  useEffect(() => {
-    if (points.length < 2) return;
-    // Keep the measurement readout briefly, then remove the overlay so it does not stick.
-    const timer = window.setTimeout(() => deactivate(), 1200);
-    return () => window.clearTimeout(timer);
-  }, [points]);
   return { active, setActive, points, clear, deactivate,
     add: (point: PixelPoint) => setPoints(old => old.length === 1 ? [...old, point] : [point]) };
 }
@@ -45,29 +39,80 @@ export function useEditorKeys(handler: (event: KeyboardEvent) => void) {
   }, [handler]);
 }
 
+function shortcutLines(help: string): string[] {
+  const base = [
+    "Drag to pan",
+    "Wheel to zoom",
+    "Escape clears ruler",
+  ];
+  const extra = help
+    .split(/[·•|]|\.(?=\s)/)
+    .map((part) => part.trim())
+    .filter(Boolean);
+  return [...base, ...extra];
+}
+
 type Props = {
   ruler: ReturnType<typeof useRuler>; path?: string; bounds?: string; size?: string;
   undo?: () => void; redo?: () => void; editable: boolean; help: string;
 };
 export function EditorTools({ruler, path, bounds, size, undo, redo, editable, help}: Props) {
   const [copy, setCopy] = useState("");
+  const [showShortcuts, setShowShortcuts] = useState(false);
+  const toastTimer = useRef(0);
   useEffect(() => setCopy(""), [path]);
+  useEffect(() => () => window.clearTimeout(toastTimer.current), []);
   const [a, b] = ruler.points;
-  const dx = a && b ? Math.abs(a.x-b.x) : 0;
-  const dy = a && b ? Math.abs(a.y-b.y) : 0;
+  const length = a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0;
+  const lines = shortcutLines(help);
+
+  async function copyTileLink() {
+    if (!path) return;
+    try {
+      await navigator.clipboard.writeText(path);
+      setCopy("Tile link copied to clipboard");
+      window.clearTimeout(toastTimer.current);
+      toastTimer.current = window.setTimeout(() => setCopy(""), 2500);
+    } catch {
+      setCopy("Could not copy — select the link manually");
+      window.clearTimeout(toastTimer.current);
+      toastTimer.current = window.setTimeout(() => setCopy(""), 2500);
+    }
+  }
+
   return <div className="toolbar editor-tools">
     <button aria-pressed={ruler.active} className={ruler.active ? "active" : ""}
       onClick={() => ruler.active ? ruler.deactivate() : ruler.setActive(true)}>Ruler</button>
     {ruler.active && !b && <span>{a ? "Click the endpoint" : "Click the first point"}</span>}
-    {b && <output>{Math.hypot(dx, dy).toFixed(1)} px · horizontal {dx.toFixed(1)} px · vertical {dy.toFixed(1)} px</output>}
-    {a && <button onClick={ruler.clear}>Clear ruler</button>}
+    {b && <output>{length.toFixed(1)} px</output>}
+    {a && <button type="button" onClick={ruler.clear}>Clear ruler</button>}
     {size && <span>{size}</span>}
-    {editable && <><button disabled={!undo} onClick={undo}>Undo</button><button disabled={!redo} onClick={redo}>Redo</button></>}
-    <details><summary>Image location</summary><code>{path || "Location unavailable"}</code> {bounds}
-      {path && <button onClick={async () => {
-        try { await navigator.clipboard.writeText(path); setCopy("Copied"); }
-        catch { setCopy("Select the path to copy it"); }
-      }}>Copy path</button>} <span role="status">{copy}</span></details>
-    <details><summary>Shortcuts</summary>Drag to pan · wheel to zoom · Escape clears ruler. {help}</details>
+    {editable && <><button type="button" disabled={!undo} onClick={undo}>Undo</button><button type="button" disabled={!redo} onClick={redo}>Redo</button></>}
+    <button
+      type="button"
+      className="tile-link-btn"
+      title={bounds ? `${path || ""}\n${bounds}` : path}
+      disabled={!path}
+      onClick={() => void copyTileLink()}
+    >
+      Image location
+    </button>
+    {copy && <span className="copy-toast" role="status">{copy}</span>}
+    <div className="shortcuts-wrap">
+      <button
+        type="button"
+        aria-expanded={showShortcuts}
+        onClick={() => setShowShortcuts((open) => !open)}
+      >
+        Shortcuts
+      </button>
+      {showShortcuts && (
+        <div className="shortcuts-popup" role="dialog" aria-label="Keyboard and mouse shortcuts">
+          <ul>
+            {lines.map((line) => <li key={line}>{line}</li>)}
+          </ul>
+        </div>
+      )}
+    </div>
   </div>;
 }

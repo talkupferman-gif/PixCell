@@ -126,7 +126,7 @@ export default function AnnotationCanvas(props: Props) {
       showNavigator: false,
       gestureSettingsMouse: { clickToZoom: false, dblClickToZoom: false },
       maxZoomPixelRatio: 4,
-      visibilityRatio: 0.5,
+      visibilityRatio: 1,
       constrainDuringPan: true,
       // Snappier pan/zoom: no spring animation / tile blend while dragging.
       animationTime: 0,
@@ -333,12 +333,13 @@ export default function AnnotationCanvas(props: Props) {
         }
         return;
       }
-      // Draw-box mode uses plain left-drag even with editorControls; select still needs Shift.
+      // Draw-box and select resize/move use plain left-drag (no Shift) with editorControls.
       const boxDraw =
         current.mode === "box" && !current.measuring && !e.ctrlKey;
       const selectEdit =
         current.mode === "select" &&
-        (!current.editorControls || (e.shiftKey && !e.ctrlKey && !current.measuring));
+        !e.ctrlKey &&
+        !current.measuring;
       if (
         (boxDraw || selectEdit) &&
         e.button === 0 &&
@@ -804,20 +805,45 @@ export default function AnnotationCanvas(props: Props) {
         ctx.stroke();
       }
       const ruler = p.rulerPoints || [];
-      ctx.strokeStyle = "#fff";
-      ctx.fillStyle = "#142638";
-      ctx.lineWidth = 2;
       const points = ruler.map(imgToPixel);
       if (points.length === 2) {
+        const dx = Math.abs(ruler[0].x - ruler[1].x);
+        const dy = Math.abs(ruler[0].y - ruler[1].y);
+        const length = Math.hypot(dx, dy);
+        const mid = {
+          x: (points[0].x + points[1].x) / 2,
+          y: (points[0].y + points[1].y) / 2,
+        };
+        ctx.lineCap = "round";
+        ctx.strokeStyle = "#000";
+        ctx.lineWidth = 4;
         ctx.beginPath();
         ctx.moveTo(points[0].x, points[0].y);
         ctx.lineTo(points[1].x, points[1].y);
         ctx.stroke();
+        ctx.strokeStyle = "#fff";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(points[0].x, points[0].y);
+        ctx.lineTo(points[1].x, points[1].y);
+        ctx.stroke();
+        const label = `${length.toFixed(1)} px`;
+        ctx.font = "600 13px IBM Plex Sans, Segoe UI, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "bottom";
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = "#000";
+        ctx.strokeText(label, mid.x, mid.y - 8);
+        ctx.fillStyle = "#fff";
+        ctx.fillText(label, mid.x, mid.y - 8);
       }
       for (const pt of points) {
         ctx.beginPath();
         ctx.arc(pt.x, pt.y, 4, 0, Math.PI * 2);
+        ctx.fillStyle = "#fff";
         ctx.fill();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = "#000";
         ctx.stroke();
       }
 

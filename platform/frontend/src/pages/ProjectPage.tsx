@@ -198,7 +198,11 @@ export default function ProjectPage() {
           <button type="submit">Save grid</button>
         </form>
         {settingsStatus && <p className="help">{settingsStatus}</p>}</details>
-      <div className="tool-links"><Link to={home+"/train"}>Train models</Link><Link to={home+"/jobs"}>Jobs &amp; models</Link></div>
+      <div className="tool-links">
+        <Link to={home + "/train"}>Train models</Link>
+        <Link to="/models">Models</Link>
+        <Link to={home + "/jobs"}>Jobs</Link>
+      </div>
       {project.can_delete_project && (
         <details>
           <summary>Delete project</summary>

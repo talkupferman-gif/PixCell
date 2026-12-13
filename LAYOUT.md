@@ -8,8 +8,8 @@ Use `development/` to edit and test code with a staging configuration. The lab l
 | development | Editable source and isolated staging |
 | versions | Four retained platform builds with their manifests |
 | data | Catalog, config, working annotations, detector artifacts, freezes, exports, runtime state and backups |
-| models | Published weights |
-| train | Reserved training workspace |
+| models | Published weights (`part1/<name>/`, later `part2/`) |
+| train | Training workspace (`part1/<YYYY-MM-DD>_HHMM_<label>/`, later `part2/`) |
 
 Keep slide sources in the configured external source directories. While people are annotating, use the app to edit scientific records. The project’s `_trash/` directory holds quarantined material pending review.
 

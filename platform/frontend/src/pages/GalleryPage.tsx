@@ -57,7 +57,12 @@ export default function GalleryPage() {
 
   return (
     <main className="flow-page">
-      <h1>Projects</h1>
+      <div style={{ display: "flex", gap: "1rem", alignItems: "baseline", flexWrap: "wrap" }}>
+        <h1 style={{ margin: 0 }}>Projects</h1>
+        <Link to="/models" className="guest-hidden">
+          Models
+        </Link>
+      </div>
       <p className="muted">One project = one cluster folder of SVS files. Images stay on the cluster.</p>
       {error && <div className="status-pill bad">{error}</div>}
       <div className="gallery">

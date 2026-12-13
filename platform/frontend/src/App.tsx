@@ -13,6 +13,7 @@ const CascadePage = lazy(() => import("./pages/CascadePage"));
 const BoxTilesPage = lazy(() => import("./pages/BoxTilesPage"));
 const MorphologyPage = lazy(() => import("./pages/MorphologyPage"));
 const TrainPage = lazy(() => import("./pages/TrainPage"));
+const ModelsPage = lazy(() => import("./pages/ModelsPage"));
 
 function CascadeRoute() {
   const { stackId } = useParams();
@@ -34,6 +35,7 @@ function Shell({ children }: { children: React.ReactNode }) {
         {authed && (
           <>
             <Link to="/">Projects</Link>
+            <Link to="/models">Models</Link>
             <Link to="/help">Help</Link>
             {isGuest() && <Link to="/login">Guest · Create account</Link>}
             <button
@@ -75,6 +77,14 @@ export default function App() {
           element={
             <Private>
               <GalleryPage />
+            </Private>
+          }
+        />
+        <Route
+          path="/models"
+          element={
+            <Private>
+              <ModelsPage />
             </Private>
           }
         />

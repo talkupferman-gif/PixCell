@@ -43,9 +43,20 @@ def create_and_submit_job(
     db.refresh(job)
 
     parent = settings.storage_path("jobs")
-    if settings.storage.six_folder_layout and kind == "train" and config.get("action") != "register":
-        parent = settings.storage_root.parent / "train"
-    workdir = parent / job.id
+    if kind == "train" and config.get("action") != "register":
+        if config.get("stage") == "part1":
+            from annotator_platform.services.part1.paths import train_part1_root
+
+            label = config.get("train_label") or job.id
+            parent = train_part1_root()
+            workdir = parent / label
+        elif settings.storage.six_folder_layout:
+            parent = settings.storage_root.parent / "train"
+            workdir = parent / job.id
+        else:
+            workdir = parent / job.id
+    else:
+        workdir = parent / job.id
     workdir.mkdir(parents=True, exist_ok=True)
     (workdir / "config.json").write_text(json.dumps(config, indent=2), encoding="utf-8")
 
@@ -92,30 +103,47 @@ def _refresh_job_status(db: Session, job: Job) -> Job:
             existing = json.loads(job.config_json)
             if not existing.get("_result_registered"):
                 if result["kind"] == "train":
-                    checkpoint = Path(result["checkpoint"]).resolve()
-                    metrics = dict(result.get("metrics") or {})
-                    settings = get_settings()
-                    if settings.storage.six_folder_layout and checkpoint.is_relative_to(workdir.resolve()):
-                        import shutil
-                        import os
-                        model_dir = Path(settings.astroseg.detector_model_root) / "published" / job.id
-                        model_dir.mkdir(parents=True, exist_ok=True)
-                        published = model_dir / checkpoint.name
-                        temp = model_dir / (checkpoint.name + ".tmp")
-                        shutil.copy2(checkpoint, temp)
-                        os.replace(temp, published)
-                        metrics["validation_path"] = str(checkpoint.parent)
-                        checkpoint = published
-                    register_model(
-                        db,
-                        name=result["name"],
-                        checkpoint_path=str(checkpoint),
-                        project_id=job.project_id,
-                        snapshot_id=result.get("snapshot_id"),
-                        architecture=result["architecture"],
-                        parent_model_id=result.get("parent_model_id"),
-                        metrics=metrics,
-                    )
+                    # Part-1 fine-tunes wait for explicit Save / Discard in the Train UI.
+                    if existing.get("stage") == "part1" and existing.get("defer_publish"):
+                        summary = {
+                            "architecture": result.get("architecture"),
+                            "metrics": result.get("metrics"),
+                            "checkpoint": result.get("checkpoint"),
+                            "name_hint": existing.get("name"),
+                            "train_label": existing.get("train_label"),
+                            "hyperparameters": existing.get("hyperparameters"),
+                        }
+                        if workdir:
+                            (workdir / "summary.json").write_text(
+                                json.dumps(summary, indent=2), encoding="utf-8"
+                            )
+                        existing["_result_registered"] = True
+                        job.config_json = json.dumps(existing)
+                    else:
+                        checkpoint = Path(result["checkpoint"]).resolve()
+                        metrics = dict(result.get("metrics") or {})
+                        settings = get_settings()
+                        if settings.storage.six_folder_layout and checkpoint.is_relative_to(workdir.resolve()):
+                            import shutil
+                            import os
+                            model_dir = Path(settings.astroseg.detector_model_root) / "published" / job.id
+                            model_dir.mkdir(parents=True, exist_ok=True)
+                            published = model_dir / checkpoint.name
+                            temp = model_dir / (checkpoint.name + ".tmp")
+                            shutil.copy2(checkpoint, temp)
+                            os.replace(temp, published)
+                            metrics["validation_path"] = str(checkpoint.parent)
+                            checkpoint = published
+                        register_model(
+                            db,
+                            name=result["name"],
+                            checkpoint_path=str(checkpoint),
+                            project_id=job.project_id,
+                            snapshot_id=result.get("snapshot_id"),
+                            architecture=result["architecture"],
+                            parent_model_id=result.get("parent_model_id"),
+                            metrics=metrics,
+                        )
                 elif result["kind"] == "predict":
                     attach_suggestions(
                         db,

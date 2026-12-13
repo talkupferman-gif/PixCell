@@ -42,8 +42,8 @@ Project root on ELSC: `/ems/elsc-labs/habib-n/tal.kupferman/Project_Annotation_P
 - `development/` — **Building** editable **app** source and isolated staging (`development/staging/`). Tracks GitHub `origin/main` with a sparse checkout that **excludes** `skills/`, `AGENTS.md`, `launcher/`, and `.cursor/` (cluster root keeps `AGENTS.md` + `skills/` mirror; Windows installer lives under `main/launcher/`).
 - `versions/` — Last **4** platform-only rollback snapshots (`<YYYY-MM-DD>_<label>/` with `platform/` and `release.json`). Prune oldest to `_trash/`.
 - `data/` — Version-independent live state (`annotator.db`, `config.yaml`, `working/`, `artifacts/`, `longterm/`, `runtime/`, `backups/`).
-- `models/` — Published weights only (one folder per model version, retain last **5** per family).
-- `train/` — Training runs in `train/<YYYY-MM-DD>_HHMM_<label>/` (24-hour clock).
+- `models/` — Published weights (`models/part1/<name>/`, later `part2/`). Part-1 app Save may overwrite the same name in place after UI confirmation.
+- `train/` — Training runs in `train/part1/<YYYY-MM-DD>_HHMM_<label>/` (24-hour clock); Part 2 later under `train/part2/`.
 - `_trash/` — Quarantine directory. Permanent deletion (`rm -rf`) requires separate explicit user confirmation.
 
 ## Path Creation Rule

@@ -1,0 +1,262 @@
+import { useEffect, useState } from "react";
+import { api } from "../lib/api";
+import { PROPOSAL_COLOR } from "../lib/boxSources";
+
+export type Overlay = {
+  id: string;
+  xyxy: number[];
+  color: string;
+  score: number;
+  run: string;
+  proposal: number;
+  reviewed: boolean;
+  owner: string | null;
+};
+
+type Model = { id: string; name: string; seed?: boolean };
+type Run = { id: string; name: string; status: string; created_at?: string | null };
+
+/**
+ * Tile-level Models: run on this tile, or view proposals from a previous run.
+ */
+export function Part1TileModels({
+  stackId,
+  tileId,
+  version,
+  complete,
+  onOverlay,
+  onTile,
+  onError,
+  onNotify,
+}: {
+  stackId: string;
+  tileId: string;
+  version: number;
+  complete: boolean;
+  onOverlay: (v: Overlay[]) => void;
+  onTile: (tile: any) => void;
+  onError: (s: string) => void;
+  onNotify: (s: string) => void;
+}) {
+  const [tab, setTab] = useState<"run" | "view">("view");
+  const [models, setModels] = useState<Model[]>([]);
+  const [modelId, setModelId] = useState("");
+  const [runs, setRuns] = useState<Run[]>([]);
+  const [runId, setRunId] = useState("");
+  const [threshold, setThreshold] = useState(0.4);
+  const [busy, setBusy] = useState(false);
+  const [watchId, setWatchId] = useState("");
+  const [refresh, setRefresh] = useState(0);
+
+  async function loadCatalog() {
+    const catalog = await api<{ models: Model[] }>("/api/models?stage=part1");
+    setModels(catalog.models || []);
+    if (!modelId && catalog.models?.length) setModelId(catalog.models[0].id);
+  }
+
+  async function loadRuns() {
+    const list = await api<Run[]>(`/api/detection-tiles/${tileId}/part1/runs`);
+    const finished = list.filter((r) => r.status === "completed");
+    setRuns(finished);
+    if (!runId && finished.length) {
+      const latest = [...finished].sort((a, b) =>
+        String(b.created_at || "").localeCompare(String(a.created_at || "")),
+      )[0];
+      setRunId(latest.id);
+    }
+  }
+
+  useEffect(() => {
+    loadCatalog().catch((e) => onError(String(e.message || e)));
+    loadRuns().catch((e) => onError(String(e.message || e)));
+  }, [tileId]);
+
+  useEffect(() => {
+    if (!watchId) return;
+    const timer = setInterval(() => {
+      api<{ status: string; error?: string }>(`/api/part1/runs/${watchId}`)
+        .then((r) => {
+          if (r.status === "completed") {
+            onNotify("Tile model run complete.");
+            setWatchId("");
+            loadRuns().catch(() => {});
+            setRefresh((n) => n + 1);
+          } else if (r.status === "failed" || r.status === "canceled") {
+            onError(r.error || `Run ${r.status}`);
+            setWatchId("");
+          }
+        })
+        .catch(() => {});
+    }, 3000);
+    return () => clearInterval(timer);
+  }, [watchId]);
+
+  useEffect(() => {
+    let active = true;
+    onOverlay([]);
+    if (tab !== "view" || !runId) return;
+    api<any[]>(`/api/detection-tiles/${tileId}/part1/runs/${runId}/proposals?threshold=${threshold}`)
+      .then((rows) => {
+        if (!active) return;
+        onOverlay(
+          rows
+            .filter((r) => !r.reviewed)
+            .map((r) => ({
+              id: `${runId}/${r.id}`,
+              run: runId,
+              proposal: r.id,
+              xyxy: r.xyxy,
+              reviewed: false,
+              owner: r.owner,
+              score: r.score,
+              color: PROPOSAL_COLOR,
+            })),
+        );
+      })
+      .catch((e) => active && onError(e.message));
+    return () => {
+      active = false;
+    };
+  }, [tab, runId, threshold, tileId, version, refresh]);
+
+  async function runTile() {
+    if (!modelId) return;
+    setBusy(true);
+    try {
+      const res = await api<{ runs: { id: string }[] }>(`/api/stacks/${stackId}/part1/runs`, {
+        method: "POST",
+        body: JSON.stringify({ model_id: modelId, scope: "tile", tile_id: tileId }),
+      });
+      const id = res.runs?.[0]?.id;
+      if (id) {
+        setWatchId(id);
+        onNotify("Model run started on this tile…");
+      }
+    } catch (e: any) {
+      onError(e.message || String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function commitTile() {
+    if (!runId) return;
+    setBusy(true);
+    try {
+      const out = await api(`/api/detection-tiles/${tileId}/part1/runs/${runId}/commit`, {
+        method: "POST",
+        body: JSON.stringify({ threshold, version }),
+      });
+      if (out.tile) onTile(out.tile);
+      onNotify("Committed proposals on this tile.");
+      setRefresh((n) => n + 1);
+    } catch (e: any) {
+      onError(e.message || String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function discardTile() {
+    if (!runId) return;
+    setBusy(true);
+    try {
+      const out = await api(`/api/detection-tiles/${tileId}/part1/runs/${runId}/discard`, {
+        method: "POST",
+        body: JSON.stringify({ threshold }),
+      });
+      if (out.tile) onTile(out.tile);
+      onNotify("Deleted pending proposals on this tile.");
+      setRefresh((n) => n + 1);
+    } catch (e: any) {
+      onError(e.message || String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function deleteRun() {
+    if (!runId) return;
+    if (!confirm("Delete this run and its proposals?")) return;
+    setBusy(true);
+    try {
+      await api(`/api/part1/runs/${runId}`, { method: "DELETE" });
+      setRunId("");
+      onOverlay([]);
+      await loadRuns();
+      onNotify("Run deleted.");
+    } catch (e: any) {
+      onError(e.message || String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="card guest-hidden" style={{ margin: "0.5rem 0.75rem", display: "grid", gap: "0.5rem" }}>
+      <strong>Models</strong>
+      <div style={{ display: "flex", gap: "0.5rem" }}>
+        <button type="button" className={tab === "run" ? "active" : ""} onClick={() => setTab("run")}>
+          Run on this tile
+        </button>
+        <button type="button" className={tab === "view" ? "active" : ""} onClick={() => setTab("view")}>
+          View previous runs
+        </button>
+      </div>
+      {tab === "run" && (
+        <>
+          <select value={modelId} onChange={(e) => setModelId(e.target.value)}>
+            {models.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.name}
+              </option>
+            ))}
+          </select>
+          <button type="button" className="primary" disabled={busy || complete || !modelId} onClick={() => void runTile()}>
+            Run
+          </button>
+          {watchId && <span className="muted">Running…</span>}
+        </>
+      )}
+      {tab === "view" && (
+        <>
+          {!runs.length ? (
+            <p className="muted">No previous runs available for this tile.</p>
+          ) : (
+            <>
+              <select value={runId} onChange={(e) => setRunId(e.target.value)}>
+                {runs.map((r) => (
+                  <option key={r.id} value={r.id}>
+                    {r.name} · {r.id.slice(0, 8)}
+                  </option>
+                ))}
+              </select>
+              <label>
+                Threshold
+                <input
+                  type="number"
+                  min={0.05}
+                  max={1}
+                  step={0.05}
+                  value={threshold}
+                  onChange={(e) => setThreshold(Number(e.target.value))}
+                />
+              </label>
+              <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+                <button type="button" disabled={busy || complete || !runId} onClick={() => void commitTile()}>
+                  Commit all on tile
+                </button>
+                <button type="button" disabled={busy || !runId} onClick={() => void discardTile()}>
+                  Delete proposals
+                </button>
+                <button type="button" disabled={busy || !runId} onClick={() => void deleteRun()}>
+                  Delete run
+                </button>
+              </div>
+            </>
+          )}
+        </>
+      )}
+    </div>
+  );
+}

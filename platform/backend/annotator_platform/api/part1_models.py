@@ -1,0 +1,481 @@
+"""Part-1 models: global registry, infer runs, commit, and train Save/Discard."""
+
+from __future__ import annotations
+
+import json
+import sqlite3
+import uuid
+from contextlib import closing
+from pathlib import Path
+from typing import Any, Literal
+
+from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, Field, FiniteFloat
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from annotator_platform.config import get_settings
+from annotator_platform.db.models import Job, SourceStack, StackPlane, User
+from annotator_platform.db.session import get_db
+from annotator_platform.db.simple_flow import DetectionTile, ProposalReview
+from annotator_platform.services import detector_results as results
+from annotator_platform.services.auth import get_current_user
+from annotator_platform.services.jobs import ACTIVE_JOB_STATUSES, refresh_job_status
+from annotator_platform.services.part1 import registry, runs as part1_runs, train as part1_train
+from annotator_platform.services.part1.hyperparams import schema_for_family
+from annotator_platform.api.routes import authorize_request
+from annotator_platform.api.simple_flow import _tile_dict
+
+router = APIRouter(dependencies=[Depends(authorize_request)])
+
+
+# --- Registry -------------------------------------------------------------------------
+
+
+@router.get("/models")
+def list_models(stage: Literal["part1", "part2"] = "part1", db: Session = Depends(get_db)):
+    return registry.list_models(db, stage=stage)
+
+
+@router.delete("/models/part1/{model_id}")
+def delete_model(
+    model_id: str,
+    remove_boxes: bool = True,
+    db: Session = Depends(get_db),
+):
+    try:
+        return registry.delete_model(db, model_id, remove_boxes=remove_boxes)
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except PermissionError as exc:
+        raise HTTPException(403, str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+# --- Inference runs -------------------------------------------------------------------
+
+
+class StartRun(BaseModel):
+    model_id: str
+    scope: Literal["stack", "tile"] = "tile"
+    tile_id: str | None = None
+    tile_size: int | None = None
+    overlap: int | None = None
+
+
+@router.post("/stacks/{stack_id}/part1/runs")
+def start_run(
+    stack_id: str,
+    body: StartRun,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    stack = db.get(SourceStack, stack_id)
+    if not stack:
+        raise HTTPException(404, "Stack unavailable")
+    try:
+        return part1_runs.start_runs(
+            db,
+            stack=stack,
+            user=user,
+            model_id=body.model_id,
+            scope=body.scope,
+            tile_id=body.tile_id,
+            tile_size=body.tile_size,
+            overlap=body.overlap,
+        )
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+@router.get("/stacks/{stack_id}/part1/runs")
+def list_runs(stack_id: str, db: Session = Depends(get_db)):
+    stack = db.get(SourceStack, stack_id)
+    if not stack:
+        raise HTTPException(404, "Stack unavailable")
+    return part1_runs.list_stack_runs(db, stack)
+
+
+@router.get("/part1/runs/{run_id}")
+def get_run(run_id: str, db: Session = Depends(get_db)):
+    job = db.get(Job, run_id)
+    if not job:
+        raise HTTPException(404, "Run unavailable")
+    cfg = json.loads(job.config_json or "{}")
+    if not part1_runs.is_part1_run(cfg):
+        raise HTTPException(404, "Run unavailable")
+    job = refresh_job_status(db, job)
+    return dict(
+        id=job.id,
+        status=job.status,
+        name=cfg.get("model_name"),
+        model_id=cfg.get("model_id"),
+        scope=cfg.get("scope"),
+        plane_id=cfg.get("plane_id"),
+        stack_id=cfg.get("stack_id"),
+        batch_id=cfg.get("batch_id"),
+        total=len(cfg.get("tiles") or []),
+        error=job.error_message,
+        created_at=job.created_at.isoformat() if job.created_at else None,
+    )
+
+
+def _run_context(db, job_id, *, stack_id=None, tile=None):
+    stack_id = tile.stack_id if tile else stack_id
+    job = db.get(Job, job_id)
+    stack = db.get(SourceStack, stack_id)
+    if not job or not stack or job.project_id != stack.project_id:
+        raise HTTPException(404, "Run unavailable")
+    cfg = json.loads(job.config_json)
+    if not part1_runs.is_part1_run(cfg) or cfg.get("stack_id") != stack_id:
+        raise HTTPException(404, "Run unavailable")
+    if tile and cfg.get("plane_id") != tile.plane_id:
+        raise HTTPException(422, "Run belongs to another plane")
+    return refresh_job_status(db, job), cfg
+
+
+def _store(job) -> Path | None:
+    return Path(job.output_path) / "boxes.sqlite" if job.output_path else None
+
+
+def _finished_store(job):
+    path = _store(job)
+    if job.status != "completed" or not path or not path.is_file():
+        raise HTTPException(409, "The run has not finished")
+    return path
+
+
+def _run_index(job, cfg, wait=5.0):
+    path = _finished_store(job)
+    try:
+        index = results.ensure_index(job.id, path, cfg, wait)
+    except RuntimeError as exc:
+        raise HTTPException(500, str(exc))
+    if index is None:
+        raise HTTPException(409, "The run's results are still being prepared. Try again shortly.")
+    return index
+
+
+def _deletable(db, job):
+    job = refresh_job_status(db, job)
+    if job.status in ACTIVE_JOB_STATUSES:
+        raise HTTPException(409, "The run is still in progress")
+    return job
+
+
+@router.delete("/part1/runs/{run_id}")
+def delete_run(run_id: str, remove_boxes: bool = False, db: Session = Depends(get_db)):
+    job = db.get(Job, run_id)
+    if not job:
+        raise HTTPException(404, "Run unavailable")
+    cfg = json.loads(job.config_json or "{}")
+    if not part1_runs.is_part1_run(cfg):
+        raise HTTPException(404, "Run unavailable")
+    return results.delete_run(
+        db, _deletable(db, job), cfg, remove_boxes, get_settings().storage_path("jobs")
+    )
+
+
+class BulkScope(BaseModel):
+    threshold: float = Field(0.4, ge=0.05, le=1)
+
+
+class TileBulk(BulkScope):
+    version: int = Field(ge=0)
+
+
+@router.post("/stacks/{stack_id}/part1/runs/{run_id}/commit")
+def commit_stack(stack_id: str, run_id: str, body: BulkScope, db: Session = Depends(get_db)):
+    job, cfg = _run_context(db, run_id, stack_id=stack_id)
+    return results.commit(db, run_id, cfg, _run_index(job, cfg), body.threshold)
+
+
+@router.post("/detection-tiles/{tile_id}/part1/runs/{run_id}/commit")
+def commit_tile(tile_id: str, run_id: str, body: TileBulk, db: Session = Depends(get_db)):
+    tile = db.get(DetectionTile, tile_id)
+    if not tile:
+        raise HTTPException(404)
+    job, cfg = _run_context(db, run_id, tile=tile)
+    if tile.complete:
+        raise HTTPException(409, "Tile is complete; reopen it before committing boxes")
+    try:
+        out = results.commit(
+            db, run_id, cfg, _run_index(job, cfg), body.threshold, only_tile=tile_id, expected_version=body.version
+        )
+    except results.StaleTile:
+        raise HTTPException(409, "Tile changed. Reload the tile.")
+    db.refresh(tile)
+    return dict(**out, tile=_tile_dict(tile))
+
+
+@router.post("/detection-tiles/{tile_id}/part1/runs/{run_id}/discard")
+def discard_tile(tile_id: str, run_id: str, body: BulkScope, db: Session = Depends(get_db)):
+    tile = db.get(DetectionTile, tile_id)
+    if not tile:
+        raise HTTPException(404)
+    job, cfg = _run_context(db, run_id, tile=tile)
+    out = results.discard(db, run_id, cfg, _run_index(job, cfg), body.threshold, only_tile=tile_id)
+    db.refresh(tile)
+    return dict(**out, tile=_tile_dict(tile))
+
+
+@router.get("/detection-tiles/{tile_id}/part1/runs")
+def tile_runs(tile_id: str, db: Session = Depends(get_db)):
+    tile = db.get(DetectionTile, tile_id)
+    if not tile:
+        raise HTTPException(404)
+    stack = db.get(SourceStack, tile.stack_id)
+    rows = []
+    for row in part1_runs.list_stack_runs(db, stack, limit=60):
+        if row.get("plane_id") == tile.plane_id:
+            rows.append(row)
+    return rows
+
+
+@router.get("/detection-tiles/{tile_id}/part1/runs/{run_id}/proposals")
+def tile_proposals(
+    tile_id: str,
+    run_id: str,
+    threshold: float = Query(0.4, ge=0.05, le=1),
+    db: Session = Depends(get_db),
+):
+    tile = db.get(DetectionTile, tile_id)
+    if not tile:
+        raise HTTPException(404)
+    job, cfg = _run_context(db, run_id, tile=tile)
+    path = _store(job)
+    if not path or not path.is_file():
+        raise HTTPException(409, "Waiting for detector results")
+    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+        rows = conn.execute(
+            """select raw.id,raw.score,raw.x0,raw.y0,raw.x1,raw.y1
+            from spatial s cross join raw on raw.id=s.id where s.x0<? and s.x1>? and s.y0<? and s.y1>? and raw.score>=?
+            order by raw.score desc""",
+            (tile.x + tile.width, tile.x, tile.y + tile.height, tile.y, threshold),
+        ).fetchall()
+    ids = [r[0] for r in rows]
+    reviews = {}
+    for off in range(0, len(ids), 500):
+        reviews.update(
+            {
+                r.proposal: r
+                for r in db.scalars(
+                    select(ProposalReview).where(
+                        ProposalReview.job_id == run_id,
+                        ProposalReview.proposal.in_(ids[off : off + 500]),
+                    )
+                )
+            }
+        )
+    output = []
+    owners: dict[str, dict] = {}
+    for ident, score, *box in rows:
+        review = reviews.get(ident)
+        saved = None
+        if review and review.box_id:
+            if review.tile_id not in owners:
+                owners[review.tile_id] = {
+                    b["id"]: b
+                    for b in json.loads(db.get(DetectionTile, review.tile_id).boxes_json or "[]")
+                    if not b.get("deleted")
+                }
+            saved = owners[review.tile_id].get(review.box_id)
+        output.append(
+            dict(
+                id=ident,
+                score=score,
+                xyxy=box,
+                saved=saved,
+                owner=review.tile_id if review else None,
+                reviewed=bool(review),
+            )
+        )
+    return output
+
+
+class Decision(BaseModel):
+    decision: Literal["accept", "reject"]
+    version: int
+    bounds: tuple[FiniteFloat, FiniteFloat, FiniteFloat, FiniteFloat] | None = None
+
+
+@router.post("/detection-tiles/{tile_id}/part1/runs/{run_id}/proposals/{proposal}")
+def review_proposal(
+    tile_id: str,
+    run_id: str,
+    proposal: int,
+    body: Decision,
+    db: Session = Depends(get_db),
+):
+    tile = db.get(DetectionTile, tile_id)
+    if not tile:
+        raise HTTPException(404)
+    job, cfg = _run_context(db, run_id, tile=tile)
+    path = _store(job)
+    if not path or not path.is_file():
+        raise HTTPException(409, "Waiting for detector results")
+    with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+        row = conn.execute(
+            """select raw.x0,raw.y0,raw.x1,raw.y1 from spatial s cross join raw on raw.id=s.id
+            where s.id=? and s.x0<? and s.x1>? and s.y0<? and s.y1>?""",
+            (proposal, tile.x + tile.width, tile.x, tile.y + tile.height, tile.y),
+        ).fetchone()
+    if not row:
+        raise HTTPException(404, "Proposal unavailable on this tile")
+    existing = db.get(ProposalReview, (run_id, proposal))
+    if existing:
+        return dict(tile=_tile_dict(tile), owner=existing.tile_id, box_id=existing.box_id)
+    boxes = json.loads(tile.boxes_json or "[]")
+    ident = None
+    if body.decision == "accept":
+        a, b, c, d = body.bounds or [float(v) for v in row]
+        x, y = (a + c) / 2, (b + d) / 2
+        plane = db.get(StackPlane, tile.plane_id)
+        if not (
+            0 <= a < c <= plane.width
+            and 0 <= b < d <= plane.height
+            and tile.x <= x <= tile.x + tile.width
+            and tile.y <= y <= tile.y + tile.height
+        ):
+            raise HTTPException(422, "The box must be inside the slide and centred on the current tile")
+        ident = uuid.uuid4().hex
+        boxes.append(
+            dict(
+                id=ident,
+                xyxy=[a, b, c, d],
+                target_xy=[x, y],
+                deleted=False,
+                source_run=run_id,
+                source_model=cfg.get("model_name"),
+                source_model_id=cfg.get("model_id"),
+                proposal_id=proposal,
+            )
+        )
+        tile.boxes_json = json.dumps(boxes)
+        tile.version = body.version + 1
+    db.add(ProposalReview(job_id=run_id, proposal=proposal, tile_id=tile.id, box_id=ident))
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "Proposal already reviewed. Reload the tile.")
+    db.refresh(tile)
+    return dict(tile=_tile_dict(tile), owner=tile.id, box_id=ident)
+
+
+@router.get("/stacks/{stack_id}/part1/runs/{run_id}/summary")
+def run_summary(
+    stack_id: str,
+    run_id: str,
+    threshold: float = Query(0.4, ge=0.05, le=1),
+    tile: str | None = None,
+    db: Session = Depends(get_db),
+):
+    job, cfg = _run_context(db, run_id, stack_id=stack_id)
+    path = _store(job)
+    finished = job.status == "completed" and bool(path and path.is_file())
+    try:
+        index = results.ensure_index(job.id, path, cfg, wait=5.0) if finished else None
+    except RuntimeError as exc:
+        raise HTTPException(500, str(exc))
+    data = results.summary(db, run_id, cfg, index, threshold, only_tile=tile)
+    return dict(
+        id=job.id,
+        status=job.status,
+        plane_id=cfg.get("plane_id"),
+        ready=index is not None,
+        preparing=finished and index is None,
+        **data,
+    )
+
+
+# --- Training -------------------------------------------------------------------------
+
+
+class TrainBody(BaseModel):
+    model_id: str
+    tile_ids: list[str] = Field(default_factory=list)
+    hyperparameters: dict[str, Any] | None = None
+    name_hint: str | None = None
+
+
+@router.get("/projects/{project_id}/part1/train/defaults")
+def train_defaults(
+    project_id: str,
+    model_id: str | None = None,
+    db: Session = Depends(get_db),
+):
+    tile_ids = part1_train.complete_tile_ids(db, project_id)
+    family = "yolo11"
+    if model_id:
+        try:
+            family = registry.get_model(db, model_id).architecture
+        except LookupError:
+            pass
+    return dict(
+        tile_ids=tile_ids,
+        family=family,
+        schema=schema_for_family(family),
+        models=registry.list_models(db)["models"],
+    )
+
+
+@router.post("/projects/{project_id}/part1/train")
+def start_train(
+    project_id: str,
+    body: TrainBody,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    if not body.tile_ids:
+        raise HTTPException(422, "Select at least one complete tile")
+    try:
+        return part1_train.start_train(
+            db,
+            project_id=project_id,
+            user=user,
+            parent_model_id=body.model_id,
+            tile_ids=body.tile_ids,
+            hyperparameters=body.hyperparameters,
+            name_hint=body.name_hint,
+        )
+    except (LookupError, ValueError) as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+@router.get("/part1/train/{train_id}")
+def get_train(train_id: str, db: Session = Depends(get_db)):
+    try:
+        return part1_train.train_status(db, train_id)
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from exc
+
+
+class SaveBody(BaseModel):
+    name: str = Field(min_length=1, max_length=128)
+
+
+@router.post("/part1/train/{train_id}/save")
+def save_train(train_id: str, body: SaveBody, db: Session = Depends(get_db)):
+    try:
+        return part1_train.save_train(db, train_id, body.name)
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except (RuntimeError, ValueError) as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@router.post("/part1/train/{train_id}/discard")
+def discard_train(train_id: str, db: Session = Depends(get_db)):
+    try:
+        return part1_train.discard_train(db, train_id)
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(409, str(exc)) from exc

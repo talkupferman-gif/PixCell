@@ -26,7 +26,6 @@ from annotator_platform.db.session import get_db
 from annotator_platform.db.simple_flow import CellSet, DetectionTile, StackTrash
 from annotator_platform.services.auth import GUEST_USERNAME, get_current_user
 from annotator_platform.services.cell_export import (
-    export_tile_boxes_to_cell_sets,
     fork_cell_folder,
     mask_file,
     store_mask,
@@ -331,14 +330,18 @@ def complete_tile(
     db.refresh(tile)
     boxes = [b for b in json.loads(tile.boxes_json or "[]") if not b.get("deleted")]
     try:
-        created = export_tile_boxes_to_cell_sets(db, tile, boxes) if boxes else []
+        from annotator_platform.services.part1.sync_complete import sync_tile_on_complete
+
+        sync = sync_tile_on_complete(db, tile, boxes)
         db.commit()
+        created = sync.get("cell_sets") or []
     except Exception as exc:
         db.rollback()
         raise HTTPException(500, f"Export to Model-2 folders failed: {exc}") from exc
     return dict(
         tile=_tile_dict(tile),
         exported_cell_sets=[_cell_dict(c) for c in created],
+        sync={k: sync[k] for k in ("deleted", "refreshed", "kept", "created") if k in sync},
     )
 
 

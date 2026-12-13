@@ -1,67 +1,147 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api } from "../lib/api";
 
+type Model = { id: string; name: string; architecture: string; seed?: boolean; finetunable?: boolean };
+type Field = {
+  key: string;
+  type: string;
+  default: any;
+  label: string;
+  min?: number;
+  max?: number;
+};
+
 export default function TrainPage() {
   const { projectId } = useParams();
-  const [tiles, setTiles] = useState<any[]>([]);
-  const [cells, setCells] = useState<any[]>([]);
-  const [selectedTiles, setSelectedTiles] = useState<Set<string>>(new Set());
+  const [models, setModels] = useState<Model[]>([]);
+  const [parent, setParent] = useState("");
+  const [allTiles, setAllTiles] = useState<string[]>([]);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [editing, setEditing] = useState(false);
+  const [schema, setSchema] = useState<Field[]>([]);
+  const [hp, setHp] = useState<Record<string, any>>({});
+  const [trainId, setTrainId] = useState("");
+  const [summary, setSummary] = useState<any>(null);
+  const [status, setStatus] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [saveName, setSaveName] = useState("");
+  const [morphCells, setMorphCells] = useState<any[]>([]);
   const [selectedCells, setSelectedCells] = useState<Set<string>>(new Set());
   const [valFraction, setValFraction] = useState(0.2);
-  const [jobs, setJobs] = useState<any[]>([]);
-  const [error, setError] = useState("");
-  const [status, setStatus] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [detectors,setDetectors]=useState<{id:string;name:string;architecture:string;label?:string;metrics?:any}[]>([]);
-  const [families,setFamilies]=useState<{id:string;label:string;coco_seed:boolean}[]>([]);
-  const [parent,setParent]=useState("");
-  const [name,setName]=useState("");
-  const [lr,setLr]=useState(0.00002);
-  const [epochs,setEpochs]=useState(3);
-  const [sets,setSets]=useState<{id:string;created:number}[]>([]);
-  const [dataset,setDataset]=useState("");
 
-  async function refresh() {
-    const [t, c, j] = await Promise.all([
-      api(`/api/projects/${projectId}/detection-tiles/complete`),
-      api(`/api/projects/${projectId}/cell-sets`),
-      api(`/api/projects/${projectId}/jobs`),
-    ]);
-    setTiles(t);
-    setCells(c.filter((row: any) => row.complete));
-    setJobs(j);
-    const catalog=await api(`/api/projects/${projectId}/box-detectors`);
-    setDetectors(catalog.models);
-    setFamilies(catalog.families ?? []);
-    setSets(await api(`/api/projects/${projectId}/box-datasets`));
+  async function loadDefaults(modelId?: string) {
+    const q = modelId ? `?model_id=${encodeURIComponent(modelId)}` : "";
+    const res = await api<{
+      tile_ids: string[];
+      schema: Field[];
+      models: Model[];
+      family: string;
+    }>(`/api/projects/${projectId}/part1/train/defaults${q}`);
+    setModels(res.models || []);
+    setAllTiles(res.tile_ids || []);
+    setSelected(new Set(res.tile_ids || []));
+    setSchema(res.schema || []);
+    const next: Record<string, any> = {};
+    for (const f of res.schema || []) next[f.key] = f.default;
+    setHp(next);
+    if (!parent && res.models?.length) {
+      const first = res.models.find((m) => m.finetunable !== false) || res.models[0];
+      setParent(first.id);
+      setSaveName(first.name.replace(/\s+/g, "-").toLowerCase() + "-ft");
+    }
   }
 
   useEffect(() => {
-    refresh().catch((e) => setError(String(e.message || e)));
+    loadDefaults().catch((e) => setError(String(e.message || e)));
+    api(`/api/projects/${projectId}/cell-sets`)
+      .then((c) => setMorphCells(c.filter((row: any) => row.complete)))
+      .catch(() => {});
   }, [projectId]);
 
-  function toggle(set: Set<string>, id: string, setter: (s: Set<string>) => void) {
-    const next = new Set(set);
+  useEffect(() => {
+    if (!parent) return;
+    loadDefaults(parent).catch((e) => setError(String(e.message || e)));
+  }, [parent]);
+
+  useEffect(() => {
+    if (!trainId || summary) return;
+    const timer = setInterval(() => {
+      api(`/api/part1/train/${trainId}`)
+        .then((s) => {
+          setStatus(`Training ${s.status}`);
+          if (s.summary) setSummary(s.summary);
+          if (s.status === "failed" || s.status === "canceled") {
+            setError(s.error || s.status);
+          }
+        })
+        .catch((e) => setError(String(e.message || e)));
+    }, 4000);
+    return () => clearInterval(timer);
+  }, [trainId, summary]);
+
+  const parentModel = useMemo(() => models.find((m) => m.id === parent), [models, parent]);
+
+  function toggleTile(id: string) {
+    const next = new Set(selected);
     if (next.has(id)) next.delete(id);
     else next.add(id);
-    setter(next);
+    setSelected(next);
   }
 
-  async function trainDetector() {
+  async function start() {
     setBusy(true);
     setError("");
+    setSummary(null);
     try {
-      const res = await api(`/api/projects/${projectId}/${parent?"box-detectors/train":"jobs/train-detector"}`, {
+      const res = await api(`/api/projects/${projectId}/part1/train`, {
         method: "POST",
         body: JSON.stringify({
-          tile_ids: parent && dataset ? [] : [...selectedTiles],
-          val_fraction: valFraction,
-          ...(parent?{model_id:parent,family:detectors.find(m=>m.id===parent)?.architecture,name,epochs,lr,dataset_id:dataset||undefined}:{}),
+          model_id: parent,
+          tile_ids: [...selected],
+          hyperparameters: hp,
+          name_hint: saveName || parentModel?.name,
         }),
       });
-      setStatus(`Detector job ${res.id} · ${res.status}`);
-      await refresh();
+      setTrainId(res.id);
+      setStatus(`Training job ${res.id} · ${res.status}`);
+    } catch (e: any) {
+      setError(e.message || String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function save() {
+    if (!trainId || !saveName.trim()) return;
+    if (!confirm(`Save as “${saveName.trim()}”? Same name replaces existing weights.`)) return;
+    setBusy(true);
+    try {
+      const res = await api(`/api/part1/train/${trainId}/save`, {
+        method: "POST",
+        body: JSON.stringify({ name: saveName.trim() }),
+      });
+      setStatus(`Saved model ${res.name}`);
+      setSummary(null);
+      setTrainId("");
+      await loadDefaults(parent);
+    } catch (e: any) {
+      setError(e.message || String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function discard() {
+    if (!trainId) return;
+    if (!confirm("Discard this training run? Everything created for it will be removed.")) return;
+    setBusy(true);
+    try {
+      await api(`/api/part1/train/${trainId}/discard`, { method: "POST" });
+      setStatus("Training discarded");
+      setSummary(null);
+      setTrainId("");
     } catch (e: any) {
       setError(e.message || String(e));
     } finally {
@@ -75,13 +155,9 @@ export default function TrainPage() {
     try {
       const res = await api(`/api/projects/${projectId}/jobs/train-segmenter`, {
         method: "POST",
-        body: JSON.stringify({
-          cell_ids: [...selectedCells],
-          val_fraction: valFraction,
-        }),
+        body: JSON.stringify({ cell_ids: [...selectedCells], val_fraction: valFraction }),
       });
-      setStatus(`Morphology job ${res.id} · ${res.status} · depth=${res.depth}`);
-      await refresh();
+      setStatus(`Morphology job ${res.id} · ${res.status}`);
     } catch (e: any) {
       setError(e.message || String(e));
     } finally {
@@ -90,96 +166,161 @@ export default function TrainPage() {
   }
 
   return (
-    <div style={{ padding: "1rem", display: "grid", gap: "1rem" }}>
+    <div style={{ padding: "1rem", display: "grid", gap: "1rem", maxWidth: 900 }}>
       <div>
         <Link to={`/projects/${projectId}`}>← Project</Link>
         <h2>Train models</h2>
         <p className="muted">
-          Model 1 and Model 2 train independently. Detector uses complete tiles only; morphology uses
-          complete cell folders only (1 or 3 planes).
+          Part 1 fine-tunes box detectors from complete tiles. After training, review the summary then Save or Discard.
+          Morphology (Part 2) stays separate below.
         </p>
       </div>
       {error && <div className="status-pill bad">{error}</div>}
-      {status && <div className="status-pill ok">{status}</div>}
+      {status && <div className="status-pill">{status}</div>}
 
-      <label className="card" style={{ maxWidth: 320 }}>
-        Validation hold-out fraction
-        <input
-          type="number"
-          min={0}
-          max={0.9}
-          step={0.05}
-          value={valFraction}
-          onChange={(e) => setValFraction(Number(e.target.value))}
-        />
-      </label>
+      <section className="card" style={{ display: "grid", gap: "0.75rem" }}>
+        <h3>Part 1 · Box detector</h3>
+        <label>
+          Starting model
+          <select value={parent} onChange={(e) => setParent(e.target.value)}>
+            {models.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.name}
+                {m.seed ? " (seed)" : ""}
+              </option>
+            ))}
+          </select>
+        </label>
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(320px,1fr))", gap: "1rem" }}>
-        <section className="card" style={{ display: "grid", gap: 8 }}>
-          <h3>Train detector (Model 1)</h3>
-          <label>Starting model <select value={parent} onChange={e=>setParent(e.target.value)}><option value="">Cascade from scratch</option>
-            {detectors.map(m=><option key={m.id} value={m.id}>{m.name} · {m.label ?? m.architecture}</option>)}</select></label>
-          {parent && <><p className="help">Fine-tunes the {families.find(f=>f.id===detectors.find(m=>m.id===parent)?.architecture)?.label ?? "selected"} family; the new version stays in that family.
-              {families.find(f=>f.id===detectors.find(m=>m.id===parent)?.architecture)?.coco_seed && detectors.find(m=>m.id===parent)?.metrics?.seed ? " This seed was trained on COCO classes, so it is a starting point rather than an astrocyte detector." : ""}</p>
-            <label>New version name <input value={name} onChange={e=>setName(e.target.value)}/></label>
-            <label>Epochs <input type="number" min="1" max="500" value={epochs} onChange={e=>setEpochs(Number(e.target.value))}/></label>
-            <label>Learning rate <input type="number" min="0.00000001" max="0.01" step="any" value={lr} onChange={e=>setLr(Number(e.target.value))}/></label>
-            <label>Training data <select value={dataset} onChange={e=>setDataset(e.target.value)}><option value="">Freeze selected complete tiles</option>
-              {sets.map(s=><option value={s.id} key={s.id}>{new Date(s.created*1000).toLocaleString()} · {s.id.slice(0,8)}</option>)}</select></label>
-            <p>Detector training uses the donor and split assigned in stack setup.</p></>}
-          <p className="help">Select complete box tiles.</p>
-          {(!parent || !dataset) && tiles.map((t) => (
-            <label key={t.id} style={{ display: "flex", gap: 8, alignItems: "center" }}>
-              <input
-                type="checkbox"
-                checked={selectedTiles.has(t.id)}
-                onChange={() => toggle(selectedTiles, t.id, setSelectedTiles)}
-              />
-              <span>
-                tile {t.col},{t.row} · {t.boxes?.length ?? 0} boxes
-              </span>
+        <div>
+          <div style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
+            <strong>Training tiles</strong>
+            <span className="muted">
+              {selected.size} / {allTiles.length} complete tiles
+            </span>
+            <button type="button" onClick={() => setEditing((v) => !v)}>
+              {editing ? "Done editing" : "Edit training data"}
+            </button>
+          </div>
+          {editing && (
+            <div style={{ maxHeight: 220, overflow: "auto", marginTop: "0.5rem" }}>
+              {allTiles.map((id) => (
+                <label key={id} style={{ display: "block" }}>
+                  <input type="checkbox" checked={selected.has(id)} onChange={() => toggleTile(id)} /> {id.slice(0, 12)}…
+                </label>
+              ))}
+              {!allTiles.length && <p className="muted">No complete tiles in this project yet.</p>}
+            </div>
+          )}
+        </div>
+
+        <details open>
+          <summary>Hyperparameters</summary>
+          <div style={{ display: "grid", gap: "0.35rem", marginTop: "0.5rem" }}>
+            {schema.map((f) => (
+              <label key={f.key} style={{ display: "grid", gridTemplateColumns: "1fr 160px", gap: "0.5rem" }}>
+                <span>{f.label}</span>
+                {f.type === "bool" ? (
+                  <input
+                    type="checkbox"
+                    checked={!!hp[f.key]}
+                    onChange={(e) => setHp({ ...hp, [f.key]: e.target.checked })}
+                  />
+                ) : (
+                  <input
+                    type="number"
+                    step={f.type === "float" ? "any" : 1}
+                    min={f.min}
+                    max={f.max}
+                    value={hp[f.key] ?? ""}
+                    onChange={(e) =>
+                      setHp({
+                        ...hp,
+                        [f.key]: f.type === "int" ? Number(e.target.value) : Number(e.target.value),
+                      })
+                    }
+                  />
+                )}
+              </label>
+            ))}
+          </div>
+        </details>
+
+        <button
+          type="button"
+          className="primary"
+          disabled={busy || !parent || selected.size === 0 || !!trainId}
+          onClick={() => void start()}
+        >
+          Start training
+        </button>
+
+        {summary && (
+          <div className="card" style={{ background: "var(--panel, #f6f6f6)" }}>
+            <h4>Training summary</h4>
+            <pre style={{ whiteSpace: "pre-wrap", fontSize: 12 }}>
+              {JSON.stringify(
+                {
+                  architecture: summary.architecture,
+                  metrics: summary.metrics?.validation || summary.metrics,
+                  hyperparameters: summary.hyperparameters,
+                  history: summary.metrics?.history,
+                },
+                null,
+                2,
+              )}
+            </pre>
+            <label>
+              Save as name
+              <input value={saveName} onChange={(e) => setSaveName(e.target.value)} />
             </label>
-          ))}
-          {!tiles.length && <p className="help">No complete tiles yet.</p>}
-          <button className="primary" disabled={busy || (!selectedTiles.size && !(parent && dataset)) || (!!parent && !name.trim())} onClick={trainDetector}>
-            Train detector
-          </button>
-        </section>
+            <p className="muted">Using an existing name replaces that model’s weights in place.</p>
+            <div style={{ display: "flex", gap: "0.5rem" }}>
+              <button type="button" className="primary" disabled={busy} onClick={() => void save()}>
+                Save new model
+              </button>
+              <button type="button" disabled={busy} onClick={() => void discard()}>
+                Discard new model
+              </button>
+            </div>
+          </div>
+        )}
+      </section>
 
-        <section className="card" style={{ display: "grid", gap: 8 }}>
-          <h3>Train morphology (Model 2)</h3>
-          <p className="help">Select complete cell folders (single-plane folders are valid).</p>
-          {cells.map((c) => (
-            <label key={c.id} style={{ display: "flex", gap: 8, alignItems: "center" }}>
+      <section className="card" style={{ display: "grid", gap: "0.5rem" }}>
+        <h3>Part 2 · Morphology (unchanged)</h3>
+        <p className="muted">Uses complete cell folders only.</p>
+        <div style={{ maxHeight: 160, overflow: "auto" }}>
+          {morphCells.map((c) => (
+            <label key={c.id} style={{ display: "block" }}>
               <input
                 type="checkbox"
                 checked={selectedCells.has(c.id)}
-                onChange={() => toggle(selectedCells, c.id, setSelectedCells)}
-              />
-              <span>
-                {c.label || c.id.slice(0, 8)} · {c.plane_count} plane(s)
-              </span>
+                onChange={() => {
+                  const next = new Set(selectedCells);
+                  if (next.has(c.id)) next.delete(c.id);
+                  else next.add(c.id);
+                  setSelectedCells(next);
+                }}
+              />{" "}
+              {c.label || c.id.slice(0, 10)}
             </label>
           ))}
-          {!cells.length && <p className="help">No complete cell folders yet.</p>}
-          <button className="primary" disabled={busy || !selectedCells.size} onClick={trainSegmenter}>
-            Train morphology
-          </button>
-        </section>
-      </div>
-
-      <section className="card">
-        <h3>Recent jobs</h3>
-        <ul>
-          {jobs.slice(0, 12).map((j) => (
-            <li key={j.id}>
-              {j.kind} · {j.status} · {j.id.slice(0, 8)}
-              {j.error_message ? ` — ${j.error_message}` : ""}
-            </li>
-          ))}
-          {!jobs.length && <li className="muted">No jobs yet</li>}
-        </ul>
-        <button onClick={() => refresh().catch((e) => setError(String(e.message || e)))}>Refresh</button>
+        </div>
+        <label>
+          Val fraction
+          <input
+            type="number"
+            min={0.05}
+            max={0.5}
+            step={0.05}
+            value={valFraction}
+            onChange={(e) => setValFraction(Number(e.target.value))}
+          />
+        </label>
+        <button type="button" disabled={busy || !selectedCells.size} onClick={() => void trainSegmenter()}>
+          Train morphology
+        </button>
       </section>
     </div>
   );

@@ -115,9 +115,14 @@ def run(directory):
     elif action == "cellfinder_train":
         from box_evaluation import evaluate
 
+        logs = directory / "logs"
+        logs.mkdir(exist_ok=True)
+        log_file = logs / "train.log"
         baseline = evaluate(detector, config["snapshot"], output / "parent")
         optimizer = detector.optimizer(config["lr"])
         loss = 0.0
+        history = []
+        augment = bool(config.get("augment", True))
         for epoch in range(config["epochs"]):
             count = 0
             positives = 0
@@ -128,8 +133,27 @@ def run(directory):
                     for window, labels, clipped in reviewed_windows(tile):
                         if family in WHOLE_CELL and clipped:
                             continue
+                        patch = slide_window(slide, window)
+                        use_labels = labels
+                        if augment and config.get("augment_flip", True) and (epoch + count) % 2:
+                            # Horizontal flip of patch + boxes
+                            import numpy as np
+
+                            arr = np.asarray(patch)
+                            if arr.ndim >= 2:
+                                arr = arr[:, ::-1].copy()
+                                w = arr.shape[1]
+                                use_labels = [
+                                    [w - c, b, w - a, d] for a, b, c, d in labels
+                                ]
+                                try:
+                                    from PIL import Image
+
+                                    patch = Image.fromarray(arr)
+                                except Exception:
+                                    patch = arr
                         loss = detector.train_step(
-                            slide_window(slide, window), labels, optimizer, clipped
+                            patch, use_labels, optimizer, clipped
                         )
                         count += 1
                         positives += len(labels)
@@ -137,26 +161,42 @@ def run(directory):
                 raise ValueError(
                     "No usable positive windows. Include reviewed cells with space around their boxes."
                 )
-            print(f"epoch={epoch + 1} windows={count} last_loss={loss:.6f}", flush=True)
+            line = f"epoch={epoch + 1} windows={count} last_loss={loss:.6f}"
+            print(line, flush=True)
+            history.append(dict(epoch=epoch + 1, windows=count, loss=float(loss)))
+            with log_file.open("a", encoding="utf-8") as fh:
+                fh.write(line + "\n")
         child = output / checkpoint_name(family)
         detector.save(child)
         del optimizer, detector
         reloaded, _, _ = load_family(family, config["runtime"], child)
         evaluated = evaluate(reloaded, config["snapshot"], output / "child")
+        metrics = {
+            **provenance,
+            "sha256": digest(child),
+            "training_job": directory.name,
+            "dataset_id": config.get("dataset_id"),
+            "parent_validation": baseline,
+            "validation": evaluated,
+            "dataset_type": "synthetic",
+            "history": history,
+        }
+        summary = dict(
+            architecture=family,
+            metrics=metrics,
+            checkpoint=str(child),
+            name_hint=config.get("name"),
+            train_label=config.get("train_label"),
+            hyperparameters=config.get("hyperparameters"),
+        )
+        (directory / "summary.json").write_text(json.dumps(summary, indent=2))
         result = dict(
             kind="train",
             architecture=family,
             name=config["name"],
             parent_model_id=config["model_id"],
             checkpoint=str(child),
-            metrics={
-                **provenance,
-                "sha256": digest(child),
-                "training_job": directory.name,
-                "dataset_id": config.get("dataset_id"),
-                "parent_validation": baseline,
-                "validation": evaluated,
-            },
+            metrics=metrics,
         )
     else:
         raise ValueError("Unknown box detector action")

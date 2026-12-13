@@ -95,6 +95,7 @@ class Settings(BaseSettings):
             "simple_datasets": "artifacts/simple_datasets", "cascade_inputs": "artifacts/cascade_inputs",
             "dataset_requests": "artifacts/dataset_requests", "locks": "runtime/locks",
             "ssh-login": "runtime/ssh-login",
+            "part1_runs": "artifacts/part1_runs",
         }
         return self.storage_root / locations[name]
 

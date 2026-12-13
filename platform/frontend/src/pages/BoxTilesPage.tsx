@@ -2,8 +2,8 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 import AnnotationCanvas, { ToolMode } from "../components/AnnotationCanvas";
 import { api, uid, isGuest } from "../lib/api";
-import { DetectorRuns, Overlay, PlaneRun } from "../components/DetectorRuns";
-import { ModelResults } from "../components/ModelResults";
+import { Part1StackModels } from "../components/Part1StackModels";
+import { Overlay, Part1TileModels } from "../components/Part1TileModels";
 import { HAND, PROPOSAL_COLOR, Sourced, sourceColors, sourceLabel } from "../lib/boxSources";
 
 import { EditorTools, useHistory, useRuler, useEditorKeys } from "../components/EditorTools";
@@ -37,7 +37,6 @@ export default function BoxTilesPage() {
   const [planeId, setPlaneId] = useState(search.get("plane") || "");
   const [tileSize, setTileSize] = useState(4096);
   const [overlap, setOverlap] = useState(512);
-  const [showResults, setShowResults] = useState(false);
   const [tiles, setTiles] = useState<Tile[]>([]);
   const [guidance, setGuidance] = useState("");
   const [activeId, setActiveId] = useState<string | null>(search.get("tileId"));
@@ -51,7 +50,7 @@ export default function BoxTilesPage() {
   const [busy, setBusy] = useState(false);
   const [proposals, setProposals] = useState<Overlay[]>([]);
   const [neighbors, setNeighbors] = useState<NeighborBox[]>([]);
-  const [runs, setRuns] = useState<PlaneRun[]>([]);
+  const [runNames, setRunNames] = useState<Record<string, string>>({});
   const [reviewing, setReviewing] = useState<Overlay | null>(null);
   const [online, setOnline] = useState(true);
   const [settingsReady, setSettingsReady] = useState(false);
@@ -170,18 +169,18 @@ export default function BoxTilesPage() {
   const completeCount = tiles.filter((t) => t.complete).length;
   const startedCount = tiles.filter((t) => !t.complete && (t.boxes?.length ?? t.box_count ?? 0) > 0).length;
 
-  // Saved boxes of the overlapping neighbour tiles, and the plane's runs (to name model boxes).
+  // Saved boxes of the overlapping neighbour tiles, and stack runs (to name model boxes).
   useEffect(() => {
     if (!tile || isGuest()) return;
     let active = true;
     Promise.all([
       api<NeighborBox[]>(`/api/detection-tiles/${tile.id}/neighbor-boxes`),
-      api<PlaneRun[]>(`/api/stacks/${stackId}/planes/${tile.plane_id}/detector-runs?names_only=true`),
+      api<{ id: string; name: string }[]>(`/api/stacks/${stackId}/part1/runs`),
     ])
       .then(([near, planeRuns]) => {
         if (!active) return;
         setNeighbors(near);
-        setRuns(planeRuns);
+        setRunNames(Object.fromEntries(planeRuns.map((r) => [r.id, r.name])));
       })
       .catch((e) => active && setError(String(e.message || e)));
     return () => {
@@ -189,7 +188,6 @@ export default function BoxTilesPage() {
     };
   }, [tile?.id, tile?.version]);
 
-  const runNames = useMemo(() => Object.fromEntries(runs.map((r) => [r.id, r.name])), [runs]);
   const colors = useMemo(
     () => sourceColors([...boxes, ...neighbors].map((b) => sourceLabel(b, runNames))),
     [boxes, neighbors, runNames],
@@ -304,16 +302,17 @@ export default function BoxTilesPage() {
 
   async function decide(p: Overlay, decision: string, bounds?: number[]) {
     if (!tile) return;
-    const result = await api(`/api/detection-tiles/${tile.id}/detector-runs/${p.run}/${p.proposal}`, {
-      method:"POST",body:JSON.stringify({decision,bounds,version:tile.version})
-    });
+    const result = await api(
+      `/api/detection-tiles/${tile.id}/part1/runs/${p.run}/proposals/${p.proposal}`,
+      { method: "POST", body: JSON.stringify({ decision, bounds, version: tile.version }) },
+    );
     setTile(result.tile);
-    setBoxes(result.tile.boxes.filter((b:Box)=>!b.deleted));
+    setBoxes(result.tile.boxes.filter((b: Box) => !b.deleted));
     setTiles((prev) => prev.map((t) => (t.id === result.tile.id ? { ...t, ...result.tile } : t)));
     setReviewing(null);
     setSelected("");
     setTool("select");
-    setStatus(decision==="accept"?"Proposal saved":"Proposal rejected");
+    setStatus(decision === "accept" ? "Proposal saved" : "Proposal rejected");
   }
 
   async function modifyBox(id: string, bounds: number[]) {
@@ -415,7 +414,19 @@ export default function BoxTilesPage() {
         )}
 
         <div className="cascade-main">
-          {!isGuest() && <DetectorRuns key={tile.id} stack={stack.id} tile={tile.id} version={tile.version} complete={tile.complete} runs={runs} onOverlay={setProposals} onTile={applyTile} onError={setError}/>}
+          {!isGuest() && (
+            <Part1TileModels
+              key={tile.id}
+              stackId={stack.id}
+              tileId={tile.id}
+              version={tile.version}
+              complete={tile.complete}
+              onOverlay={setProposals}
+              onTile={applyTile}
+              onError={setError}
+              onNotify={setStatus}
+            />
+          )}
           <div className="box-legend" data-testid="box-legend">
             {legend.length ? legend.map(([label, n]) => (
               <span key={label}><i className="swatch" style={{ borderColor: colors[label] }} /> {label} ({n})</span>
@@ -571,17 +582,18 @@ export default function BoxTilesPage() {
         ))}
       </div>
 
-      {!isGuest() && planeId && <button onClick={() => setShowResults(v => !v)} aria-expanded={showResults}>Model results</button>}
-      {!isGuest() && planeId && showResults && (
-        <ModelResults
-          project={stack.project_id}
+      {!isGuest() && (
+        <Part1StackModels
+          projectId={stack.project_id}
           stackId={stack.id}
-          planeId={planeId}
-          tiles={tiles}
+          tileSize={tileSize}
+          overlap={overlap}
           onChanged={() => void loadTiles().catch((e) => setError(String(e.message || e)))}
           onError={setError}
+          onNotify={setStatus}
         />
       )}
+      {status && !activeId && <div className="status-pill" style={{ margin: "0.5rem 0" }}>{status}</div>}
 
       <section className="tiles-board-wrap">
         {gridMeta.cols > 0 && gridMeta.rows > 0 ? (

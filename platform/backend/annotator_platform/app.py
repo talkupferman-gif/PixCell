@@ -62,6 +62,9 @@ def create_app() -> FastAPI:
     app.include_router(cascade_review_router, prefix="/api")
     from annotator_platform.api.simple_flow import router as simple_flow_router
     app.include_router(simple_flow_router, prefix="/api")
+    from annotator_platform.api.part1_models import router as part1_router
+    app.include_router(part1_router, prefix="/api")
+    # Legacy Stage-1 detector routes kept for older scripts/tests; UI uses part1_models.
     from annotator_platform.api.detectors import router as detectors_router
     app.include_router(detectors_router, prefix="/api")
     from annotator_platform.api.stack_management import router as management_router
@@ -88,6 +91,7 @@ def create_app() -> FastAPI:
             "/projects/{project_id}/jobs",
             "/projects/{project_id}/morphology",
             "/projects/{project_id}/train",
+            "/models",
             "/stacks/{stack_id}",
             "/stacks/{stack_id}/cascade",
             "/stacks/{stack_id}/boxes",

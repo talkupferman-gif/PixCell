@@ -208,6 +208,13 @@ MANAGER_ROUTES = {
     ("POST", "/projects/{project_id}/jobs/predict"),
     ("POST", "/jobs/{job_id}/cancel"),
     ("POST", "/projects/{project_id}/box-detectors/train"),
+    ("POST", "/projects/{project_id}/part1/train"),
+    ("POST", "/part1/train/{train_id}/save"),
+    ("POST", "/part1/train/{train_id}/discard"),
+    ("POST", "/stacks/{stack_id}/part1/runs"),
+    ("DELETE", "/part1/runs/{run_id}"),
+    ("POST", "/stacks/{stack_id}/part1/runs/{run_id}/commit"),
+    ("DELETE", "/models/part1/{model_id}"),
     ("POST", "/detection-tiles/{tile_id}/detector-runs"),
     ("POST", "/detection-tiles/{tile_id}/detector-runs/{job_id}/retry"),
     # Stack-wide changes to every tile of a run. Tile-level commit and delete stay open to editors.

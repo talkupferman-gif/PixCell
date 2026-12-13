@@ -1,0 +1,109 @@
+"""Part-1 registry paths, overwrite publish, and hyperparameter defaults."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from annotator_platform.config import Settings, set_settings_override
+from annotator_platform.services.part1.hyperparams import defaults_for_family, merge_hyperparameters
+from annotator_platform.services.part1.paths import model_dir, models_part1_root, validate_model_name
+
+
+@pytest.fixture()
+def part1_settings(tmp_path: Path):
+    settings = Settings(
+        storage={"root": str(tmp_path / "storage"), "six_folder_layout": False},
+        database={"url": f"sqlite:///{tmp_path / 'part1.db'}"},
+        auth={"bootstrap_admin_password": "test-pass"},
+        app={"secret_key": "test-secret-key-32bytes-minimum!!"},
+        astroseg={"detector_model_root": str(tmp_path / "models_root")},
+    )
+    set_settings_override(settings)
+    (tmp_path / "models_root").mkdir(parents=True)
+    yield settings
+    set_settings_override(None)
+
+
+def test_validate_model_name():
+    assert validate_model_name("astro-v1") == "astro-v1"
+    with pytest.raises(ValueError):
+        validate_model_name("../evil")
+    with pytest.raises(ValueError):
+        validate_model_name("part1")
+
+
+def test_models_part1_root(part1_settings, tmp_path: Path):
+    root = models_part1_root()
+    assert root == Path(part1_settings.astroseg.detector_model_root) / "part1"
+
+
+def test_hyperparam_defaults():
+    d = defaults_for_family("yolo11")
+    assert d["epochs"] == 3
+    assert d["augment"] is True
+    merged = merge_hyperparameters("yolo11", {"epochs": 10, "unknown": 1})
+    assert merged["epochs"] == 10
+    assert "unknown" not in merged
+
+
+def test_publish_overwrite(part1_settings, tmp_path: Path, monkeypatch):
+    monkeypatch.setenv("ANNOTATOR_ALLOW_INSECURE_DEFAULTS", "1")
+    from annotator_platform.db import session as db_session
+    from annotator_platform.services.part1 import registry
+
+    db_session.init_db(reset=True)
+    weights = tmp_path / "child.pt"
+    weights.write_bytes(b"weights-v1")
+    assert db_session.SessionLocal is not None
+    with db_session.SessionLocal() as db:
+        row = registry.publish_overwrite(
+            db,
+            name="demo-model",
+            family="yolo11",
+            checkpoint=weights,
+            parent_model_id=None,
+            metrics={"mAP50": 0.1, "dataset_type": "synthetic"},
+            train_dir="train/part1/2026-01-01_1200_demo",
+        )
+        assert row.name == "demo-model"
+        dest = model_dir("demo-model")
+        assert (dest / "manifest.json").is_file()
+        assert (dest / "last_metrics.json").is_file()
+        manifest = json.loads((dest / "manifest.json").read_text())
+        assert manifest["replaced_in_place"] is False
+
+    weights.write_bytes(b"weights-v2-longer")
+    with db_session.SessionLocal() as db:
+        row2 = registry.publish_overwrite(
+            db,
+            name="demo-model",
+            family="yolo11",
+            checkpoint=weights,
+            parent_model_id=None,
+            metrics={"mAP50": 0.2, "dataset_type": "synthetic"},
+            train_dir="train/part1/2026-01-02_1200_demo",
+        )
+        assert row2.name == "demo-model"
+        manifest = json.loads((model_dir("demo-model") / "manifest.json").read_text())
+        assert manifest["replaced_in_place"] is True
+        assert (model_dir("demo-model") / "yolo11.pt").read_bytes() == b"weights-v2-longer"
+
+
+def test_models_api_part2_placeholder(client, auth_header):
+    res = client.get("/api/models?stage=part2", headers=auth_header)
+    assert res.status_code == 200
+    body = res.json()
+    assert body["stage"] == "part2"
+    assert body["models"] == []
+
+
+def test_models_api_part1(client, auth_header):
+    res = client.get("/api/models?stage=part1", headers=auth_header)
+    assert res.status_code == 200
+    body = res.json()
+    assert body["stage"] == "part1"
+    assert "families" in body
+    assert len(body["families"]) == 4

@@ -14,7 +14,7 @@ export type Overlay = {
 };
 
 type Model = { id: string; name: string; seed?: boolean };
-type Run = { id: string; name: string; status: string; created_at?: string | null };
+type Run = { id: string; name: string; status: string; created_at?: string | null; proposal_count?: number };
 
 type RunStatus = {
   id: string;
@@ -85,9 +85,11 @@ export function Part1TileModels({
   }
 
   async function loadRuns() {
+    // API already returns completed runs that have proposals on this tile.
     const list = await api<Run[]>(`/api/detection-tiles/${tileId}/part1/runs`);
     const finished = list.filter((r) => r.status === "completed");
     setRuns(finished);
+    setRunId((prev) => (prev && finished.some((r) => r.id === prev) ? prev : finished[0]?.id || ""));
     return finished;
   }
 
@@ -270,6 +272,7 @@ export function Part1TileModels({
                     {runs.map((r) => (
                       <option key={r.id} value={r.id}>
                         {r.name} · {r.id.slice(0, 8)}
+                        {r.proposal_count != null ? ` · ${r.proposal_count} boxes` : ""}
                       </option>
                     ))}
                   </select>

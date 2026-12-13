@@ -285,6 +285,35 @@ def discard_tile(tile_id: str, run_id: str, body: BulkScope, db: Session = Depen
     return dict(**out, tile=_tile_dict(tile))
 
 
+def _tile_proposal_count(job: Job, tile: DetectionTile, *, floor: float = 0.05) -> int:
+    """How many proposals overlap this tile (any review state) at a low score floor."""
+    path = _store(job)
+    if not path or not path.is_file():
+        return 0
+    try:
+        with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+            # spatial may be missing until the run finishes indexing
+            try:
+                return int(
+                    conn.execute(
+                        """select count(*) from spatial s
+                        cross join raw on raw.id=s.id
+                        where s.x0<? and s.x1>? and s.y0<? and s.y1>? and raw.score>=?""",
+                        (tile.x + tile.width, tile.x, tile.y + tile.height, tile.y, floor),
+                    ).fetchone()[0]
+                )
+            except sqlite3.Error:
+                return int(
+                    conn.execute(
+                        """select count(*) from raw
+                        where x0<? and x1>? and y0<? and y1>? and score>=?""",
+                        (tile.x + tile.width, tile.x, tile.y + tile.height, tile.y, floor),
+                    ).fetchone()[0]
+                )
+    except (OSError, sqlite3.Error):
+        return 0
+
+
 @router.get("/detection-tiles/{tile_id}/part1/runs")
 def tile_runs(tile_id: str, db: Session = Depends(get_db)):
     tile = db.get(DetectionTile, tile_id)
@@ -293,8 +322,25 @@ def tile_runs(tile_id: str, db: Session = Depends(get_db)):
     stack = db.get(SourceStack, tile.stack_id)
     rows = []
     for row in part1_runs.list_stack_runs(db, stack, limit=60):
-        if row.get("plane_id") == tile.plane_id:
-            rows.append(row)
+        if row.get("plane_id") != tile.plane_id:
+            continue
+        if row.get("status") != "completed":
+            continue
+        job = db.get(Job, row["id"])
+        if not job:
+            continue
+        cfg = json.loads(job.config_json or "{}")
+        tile_ids = {t[0] for t in (cfg.get("tiles") or []) if isinstance(t, (list, tuple)) and t}
+        # Skip other-tile scoped runs that never targeted this tile.
+        if tile_ids and tile.id not in tile_ids and cfg.get("scope") == "tile":
+            continue
+        count = _tile_proposal_count(job, tile)
+        if count <= 0:
+            # No boxes on this tile — hide empty YOLO/stack runs from the selector.
+            continue
+        row = dict(row)
+        row["proposal_count"] = count
+        rows.append(row)
     return rows
 
 

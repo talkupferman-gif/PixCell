@@ -96,15 +96,25 @@ function constrainToWorkRegion(viewer: OpenSeadragon.Viewer, region: Props["regi
   const vp = viewer.viewport;
   const home = vp.imageToViewportRectangle(region.x, region.y, region.width, region.height);
   const bounds = vp.getBounds(true);
-  // Zoomed out past the tile: snap back to a fitted tile view (no outside strip on any side).
-  if (bounds.width > home.width + 1e-9 || bounds.height > home.height + 1e-9) {
+  // Letterboxed fits make one axis larger than `home`. Using OR here snapped every small
+  // zoom-in back to fitBounds — zoom felt completely broken. Only force-fit when zoomed
+  // out past the tile on BOTH axes.
+  if (bounds.width > home.width + 1e-9 && bounds.height > home.height + 1e-9) {
     vp.fitBounds(home, true);
     return;
   }
-  const maxX = home.x + home.width - bounds.width;
-  const maxY = home.y + home.height - bounds.height;
-  const x = Math.min(Math.max(bounds.x, home.x), maxX);
-  const y = Math.min(Math.max(bounds.y, home.y), maxY);
+  const viewW = Math.min(bounds.width, home.width);
+  const viewH = Math.min(bounds.height, home.height);
+  const maxX = home.x + home.width - viewW;
+  const maxY = home.y + home.height - viewH;
+  const x =
+    bounds.width <= home.width
+      ? Math.min(Math.max(bounds.x, home.x), maxX)
+      : home.x - (bounds.width - home.width) / 2;
+  const y =
+    bounds.height <= home.height
+      ? Math.min(Math.max(bounds.y, home.y), maxY)
+      : home.y - (bounds.height - home.height) / 2;
   if (Math.abs(x - bounds.x) > 1e-9 || Math.abs(y - bounds.y) > 1e-9) {
     vp.fitBounds(new OpenSeadragon.Rect(x, y, bounds.width, bounds.height), true);
   }
@@ -537,13 +547,17 @@ export default function AnnotationCanvas(props: Props) {
     };
     const wheel = (e: WheelEvent) => {
       e.preventDefault();
+      e.stopPropagation();
       viewportBusy = true;
       const rect = canvas.getBoundingClientRect();
       const point = viewer.viewport.pointFromPixel(
         new OpenSeadragon.Point(e.clientX - rect.left, e.clientY - rect.top),
       );
-      viewer.viewport.zoomBy(Math.exp(-e.deltaY * 0.001), point);
+      // Normalize Windows/trackpad deltas (pixels vs lines) so zoom steps feel usable.
+      const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * rect.height : e.deltaY;
+      viewer.viewport.zoomBy(Math.exp(-dy * 0.0025), point);
       constrainToWorkRegion(viewer, propsRef.current.region);
+      paintOverlay();
     };
     canvas.addEventListener("mousedown", panStart);
     window.addEventListener("mousemove", gestureMove);

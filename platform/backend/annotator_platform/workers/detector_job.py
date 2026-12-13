@@ -60,9 +60,12 @@ def run(directory):
     if config.get("sha256") and sha != config["sha256"]:
         raise ValueError("Registered checkpoint digest changed")
     family = config["family"]
-    if family in WHOLE_CELL:
-        import os
+    import os
 
+    if config.get("force_cpu"):
+        os.environ["PIXCELL_FORCE_CPU"] = "1"
+        os.environ["CUDA_VISIBLE_DEVICES"] = ""
+    if family in WHOLE_CELL:
         runtime = Path(config["runtime"])
         executable = runtime / "env/bin/python"
         if Path(sys.prefix) != runtime / "env":

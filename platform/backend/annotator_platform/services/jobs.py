@@ -27,10 +27,16 @@ def create_and_submit_job(
     resources: dict[str, Any] | None = None,
 ) -> Job:
     settings = get_settings()
-    if settings.scheduler.adapter == "slurm":
-        resources = {"cpu_only": kind == "dataset"}
-        if kind == "train" and settings.scheduler.default_gres:
-            config = {**config, "require_cuda": True}
+    resources = dict(resources or {})
+    # Part-1 / predict inference runs on CPU for now (GPU queue was the long wait).
+    # Training still prefers GPU when configured.
+    if "cpu_only" not in resources:
+        resources["cpu_only"] = kind != "train"
+    if resources.get("cpu_only"):
+        config = {**config, "force_cpu": True}
+        resources["gres"] = ""
+    elif kind == "train" and settings.scheduler.default_gres:
+        config = {**config, "require_cuda": True}
     job = Job(
         project_id=project_id,
         kind=kind,

@@ -113,8 +113,15 @@ class SubmitJobScheduler(SchedulerAdapter):
             encoding="utf-8",
         )
         wrapper.chmod(0o755)
-        partition = resources.get("partition", self.partition)
-        gres = resources.get("gres", self.gres)
+        cpu_only = bool(resources.get("cpu_only"))
+        from annotator_platform.config import get_settings
+
+        sched = get_settings().scheduler
+        partition = resources.get(
+            "partition",
+            sched.cpu_partition if cpu_only and getattr(sched, "cpu_partition", None) else self.partition,
+        )
+        gres = "" if cpu_only else resources.get("gres", self.gres)
         cmd = [
             "python",
             self.submit_job_path,

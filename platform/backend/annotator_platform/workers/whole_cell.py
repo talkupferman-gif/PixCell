@@ -217,7 +217,10 @@ class RFDetr:
 
 
 def load_detector(family, runtime, checkpoint):
-    device = "cuda" if torch.cuda.is_available() else "cpu"
+    import os
+
+    force_cpu = os.environ.get("PIXCELL_FORCE_CPU", "").strip() in {"1", "true", "yes"}
+    device = "cpu" if force_cpu or not torch.cuda.is_available() else "cuda"
     runtime = Path(runtime)
     checkpoint = Path(checkpoint)
     if family == "bbbc-yolov5":

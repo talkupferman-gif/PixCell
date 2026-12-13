@@ -20,10 +20,21 @@ html,
 body,
 #root {
   margin: 0;
+  width: 100%;
+  min-width: 100%;
+  min-height: 100%;
   height: 100%;
-  background: radial-gradient(1200px 600px at 10% -10%, #19252F, var(--bg));
+  overflow-x: clip;
+  background-color: var(--bg);
   color: var(--text);
   font-family: var(--font);
+}
+
+body {
+  background-image: radial-gradient(1200px 600px at 10% -10%, #19252F, var(--bg));
+  background-color: var(--bg);
+  background-repeat: no-repeat;
+  background-attachment: fixed;
 }
 
 button,
@@ -60,7 +71,11 @@ a {
 .app-shell {
   display: grid;
   grid-template-rows: auto 1fr;
+  width: 100%;
+  min-width: 100%;
+  min-height: 100%;
   height: 100%;
+  background: var(--bg);
 }
 
 .topbar {
@@ -450,11 +465,11 @@ a {
   padding: 1.25rem 1.5rem 2rem;
   display: grid;
   gap: 1rem;
-  max-width: 1100px;
-  width: min(100%, 72rem);
+  width: 100%;
+  max-width: min(100%, 72rem);
   margin-inline: auto;
   box-sizing: border-box;
-  overflow-x: hidden;
+  overflow-x: clip;
 }
 
 .tiles-page-header {
@@ -791,7 +806,7 @@ a {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
-.flow-page,.tiles-page {width:min(100%,72rem);margin-inline:auto;padding:clamp(16px,3vw,40px);display:grid;align-content:start;gap:18px}
+.flow-page,.tiles-page {width:100%;max-width:min(100%,72rem);margin-inline:auto;padding:clamp(16px,3vw,40px);display:grid;align-content:start;gap:18px;box-sizing:border-box}
 .flow-page h1,.tiles-page h1 {font-size:clamp(28px,3vw,32px);font-weight:600;line-height:1.2;margin:8px 0;overflow-wrap:anywhere}
 .workflow-choices {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
 .workflow-choices a {display:grid;align-content:start;gap:10px;padding:24px;background:var(--panel);border:1px solid var(--border);border-radius:10px;text-decoration:none}

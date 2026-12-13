@@ -144,6 +144,11 @@ def list_stack_runs(db: Session, stack: SourceStack, *, limit: int = 40) -> list
             continue
         if cfg.get("stage") and cfg.get("stage") != "part1":
             continue
+        # Hide retired CellFinder catalog models from Run/View menus.
+        model_name = str(cfg.get("model_name") or "")
+        family = str(cfg.get("family") or "")
+        if "cellfinder" in model_name.lower() or family.startswith("cellfinder"):
+            continue
         job = refresh_job_status(db, job)
         out.append(
             dict(

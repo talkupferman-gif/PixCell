@@ -353,11 +353,24 @@ def publish_overwrite(
     return row
 
 
+def _is_legacy_cellfinder(model: ModelRegistry) -> bool:
+    name = (model.name or "").lower()
+    arch = (model.architecture or "").lower()
+    return "cellfinder" in name or "cellfinder" in arch
+
+
 def delete_model(db: Session, model_id: str, *, remove_boxes: bool = True) -> dict[str, Any]:
     """Delete a Part-1 model globally: weights (if user-published), runs, and boxes."""
-    model = get_model(db, model_id)
+    model = db.get(ModelRegistry, model_id)
+    if model is None:
+        raise LookupError("Model unavailable")
+    # Legacy CellFinder rows are not Part-1 seeds/families but must still be deletable.
+    if not is_part1(model) and not _is_legacy_cellfinder(model):
+        raise LookupError("Model unavailable")
     meta = _metrics(model)
-    if meta.get("seed"):
+    if meta.get("deleted"):
+        return dict(runs=0, removed=0, kept=0, weights_deleted=False, already_deleted=True)
+    if meta.get("seed") and not _is_legacy_cellfinder(model):
         raise PermissionError("Seed / base models cannot be deleted")
 
     name = model.name

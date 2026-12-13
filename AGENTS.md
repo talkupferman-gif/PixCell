@@ -1,21 +1,22 @@
 # PixCell Agent Operating Rules
 
-PixCell is the lab's astrocyte and microglia annotation and segmentation platform. Development is organized as a **16-skill R&D squad** under `skills/`.
+PixCell is the lab's astrocyte and microglia annotation and segmentation platform. Development is organized as a **16-skill R&D squad** under [`.cursor/skills/`](.cursor/skills/).
 
 ## Skill Discovery
 
-- There is **no** project `.cursor/skills/` tree. Agents follow this always-applied file and read `skills/<name>/SKILL.md` when `pixcell-lead` or the user selects them.
-- Specialist skills stay `disable-model-invocation: true` (explicit-only). Do not rely on Cursor auto-invoking specialists from descriptions.
+- Project skills live in [`.cursor/skills/`](.cursor/skills/) so Cursor discovers and can use them for this repository.
+- Always-applied rules in this file still apply. Prefer starting real work with `pixcell-lead`.
+- Hybrid gates below still apply when the work matches (QA / cluster / release), even if a skill was auto-selected.
 
 ## Mandatory Session Start
 
-- For any new build, feature, bugfix, or refactor, **start with `pixcell-lead`** (`skills/pixcell-lead/SKILL.md`).
+- For any new build, feature, bugfix, or refactor, **start with `pixcell-lead`** (`.cursor/skills/pixcell-lead/SKILL.md`).
 - Skip the intake interview only for pure Q&A or tiny 1-line typo fixes.
-- Load only the specialist skill(s) the user selects during `pixcell-lead` intake or names explicitly.
+- Load / follow the specialist skill(s) that match the work (user selection during intake, or Cursor skill discovery from descriptions).
 
 ## Mandatory Skill Gates (Hybrid)
 
-Specialists stay explicit-load, but these gates are mandatory when the work matches:
+These gates are mandatory when the work matches:
 
 - **Before any commit proposal or `git push origin main`:** load and run `pixcell-qa-review`.
 - **Any ELSC / Slurm / live-path / SSH cluster work:** load `pixcell-cluster`.
@@ -26,19 +27,19 @@ Specialists stay explicit-load, but these gates are mandatory when the work matc
 1. Edit and test locally in this repository.
 2. Run `pixcell-qa-review` on the `git diff` and required tests.
 3. **Hard stop:** get explicit user approval before `git push origin main`. Default finish behavior is to **stop and wait** — never auto-push or auto-promote.
-4. **Upload / sync** (building copy only): pull GitHub `main` into cluster `development/` for **app trees only** (`platform/`, `astroseg/`, `tools/`, `docs/`, plus app root files such as `README.md` / `LAYOUT.md`). Do **not** treat `skills/`, `AGENTS.md`, or `launcher/` as part of upload (`launcher/` ships only via `main/launcher/PixCell-Installer.zip`).
+4. **Upload / sync** (building copy only): pull GitHub `main` into cluster `development/` for **app trees only** (`platform/`, `astroseg/`, `tools/`, `docs/`, plus app root files such as `README.md` / `LAYOUT.md`). Do **not** treat `.cursor/skills/`, `AGENTS.md`, or `launcher/` as part of upload (`launcher/` ships only via `main/launcher/PixCell-Installer.zip`).
 5. Stage and verify in `development/staging/` (including `platform/scripts/verify_six_folders.py`).
 6. **Official version update:** **Hard stop** — get explicit approval from **Segev or Tal** before running `platform/scripts/promote_to_main.py`. That is what `pixcell-release` owns.
 7. Verify live service health (`/api/health`) and read-only SQLite access after promotion.
 
-**Cluster agent rules (version-independent):** On ELSC, live `AGENTS.md` + `skills/` sit at the **project root** next to the six folders. Edits and syncs for agent rules go **only** there — never into `development/skills/` or `development/AGENTS.md`. Keep the `development/` checkout sparse so `skills/`, `AGENTS.md`, and `launcher/` stay absent from the building tree (they remain in GitHub for the local repo; the Windows zip is updated under `main/launcher/` only).
+**Cluster agent rules (version-independent):** On ELSC, live `AGENTS.md` + a `skills/` mirror sit at the **project root** next to the six folders (synced from GitHub `.cursor/skills/`). Edits and syncs for agent rules go **only** there — never into `development/skills/` or `development/AGENTS.md`. Keep the `development/` checkout sparse so `skills/`, `AGENTS.md`, `launcher/`, and `.cursor/` stay absent from the building tree (skills remain in GitHub under `.cursor/skills/`; the Windows zip is updated under `main/launcher/` only).
 
 ## Six-Folder Cluster Contract (`LAYOUT.md`)
 
 Project root on ELSC: `/ems/elsc-labs/habib-n/tal.kupferman/Project_Annotation_Platform`
 
 - `current -> main/` — Live **deployed** application (`platform/`, `astroseg/`, `launcher/`, `venv/`, `tools/`, `docs/`). Never edit directly; only via promote.
-- `development/` — **Building** editable **app** source and isolated staging (`development/staging/`). Tracks GitHub `origin/main` with a sparse checkout that **excludes** `skills/`, `AGENTS.md`, and `launcher/` (`skills/` + `AGENTS.md` live only at project root on the cluster; Windows installer lives under `main/launcher/`).
+- `development/` — **Building** editable **app** source and isolated staging (`development/staging/`). Tracks GitHub `origin/main` with a sparse checkout that **excludes** `skills/`, `AGENTS.md`, `launcher/`, and `.cursor/` (cluster root keeps `AGENTS.md` + `skills/` mirror; Windows installer lives under `main/launcher/`).
 - `versions/` — Last **4** platform-only rollback snapshots (`<YYYY-MM-DD>_<label>/` with `platform/` and `release.json`). Prune oldest to `_trash/`.
 - `data/` — Version-independent live state (`annotator.db`, `config.yaml`, `working/`, `artifacts/`, `longterm/`, `runtime/`, `backups/`).
 - `models/` — Published weights only (one folder per model version, retain last **5** per family).
@@ -47,9 +48,9 @@ Project root on ELSC: `/ems/elsc-labs/habib-n/tal.kupferman/Project_Annotation_P
 
 ## Path Creation Rule
 
-- Nested files and folders are fine **inside** the six cluster roots, `_trash/`, and existing repo trees (`platform/`, `astroseg/`, `launcher/`, `tools/`, `skills/`, `docs/`, plus root docs like `AGENTS.md`, `LAYOUT.md`, `README.md`, and tests as they already exist).
+- Nested files and folders are fine **inside** the six cluster roots, `_trash/`, and existing repo trees (`platform/`, `astroseg/`, `launcher/`, `tools/`, `.cursor/skills/`, `docs/`, plus root docs like `AGENTS.md`, `LAYOUT.md`, `README.md`, and tests as they already exist).
 - **Stop and ask** before creating any **new top-level home** outside that set.
-- Planned extras mentioned in skills (`docs/decisions/`, `platform/scripts/bench/`, `data/artifacts/benchmarks/`, `docs/researchers/`, `docs/developers/`, `skills/*/scripts/check_docs.py`, etc.) stay as **plans only**. Create them only when the user explicitly asks for that work.
+- Planned extras mentioned in skills (`docs/decisions/`, `platform/scripts/bench/`, `data/artifacts/benchmarks/`, `docs/researchers/`, `docs/developers/`, `.cursor/skills/*/scripts/check_docs.py`, etc.) stay as **plans only**. Create them only when the user explicitly asks for that work.
 
 ## Visible Tree Cleanliness (No Leftover Helpers/Logs)
 
@@ -75,7 +76,7 @@ Always **stop and ask the user** before:
 If a specialist needs to modify a file outside its owned paths, it MUST stop and escalate through `pixcell-lead` so the user can load the owning skill.
 
 ### Lead and documentation
-- `AGENTS.md`, `docs/decisions/` -> **`pixcell-lead`** (never edits code)
+- `AGENTS.md`, `.cursor/skills/` (skill definitions), `docs/decisions/` -> **`pixcell-lead`** for `AGENTS.md` / decisions; each skill folder is owned by that named skill (lead never edits application code)
 - `README.md`, `LAYOUT.md`, `docs/` (except the two guides listed below) -> **`pixcell-docs`**
 - `docs/open-app-with-pixcell-launcher.md` -> **`pixcell-launcher`**
 - `docs/convert-lif-to-stacks.md` -> **`pixcell-images`**
@@ -99,7 +100,7 @@ If a specialist needs to modify a file outside its owned paths, it MUST stop and
 - `launcher/` (`pixcell_launcher.py`, `package_installer.py`, `PixCell-Installer.zip`, `launcher/tests/`) -> **`pixcell-launcher`**
 - `platform/backend/annotator_platform/services/slides.py`, `tools/lif_conversion/` -> **`pixcell-images`**
 - `platform/frontend/` (`src/`, `package.json`, `vite.config.ts`, `tsconfig.json`, `e2e/`, `dist/` builds) -> **`pixcell-frontend`**
-- Speed budgets (`skills/pixcell-performance/budgets.md`), benchmark harness (`platform/scripts/bench/`), `data/artifacts/benchmarks/` -> **`pixcell-performance`**
+- Speed budgets (`.cursor/skills/pixcell-performance/budgets.md`), benchmark harness (`platform/scripts/bench/`), `data/artifacts/benchmarks/` -> **`pixcell-performance`**
 
 ### QA
 - `platform/tests/`, `astroseg/tests/`, `tools/lif_conversion/tests/`, `platform/scripts/verify_six_folders.py`, `platform/scripts/e2e_server.py`, future `.github/workflows/` -> **`pixcell-qa-review`** (strictly read-only during diff review)

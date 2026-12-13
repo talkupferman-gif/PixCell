@@ -8,6 +8,8 @@ __pycache__/
 .DS_Store
 *.tgz
 .env
+.cursor/*.log
+.cursor/debug*.log
 
 platform/frontend/dist/
 *.tsbuildinfo

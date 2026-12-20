@@ -37,16 +37,21 @@ description: Coordinates PixCell development by running a guided intake intervie
 | Documentation | `pixcell-docs` | `README.md`, `LAYOUT.md`, `docs/` guides and the docs check |
 | Metrics | `pixcell-evaluation` | Evaluation code, `metrics.json` next to each model |
 
-## GitHub inbox check
+## GitHub coordination
 
 On every PixCell session that can read the repository:
 
-1. Read `AGENT-HUB.md`, `HUMAN-HUB.md`, `docs/workstreams/README.md`, and `docs/decisions/README.md`.
+1. Read `AGENT-HUB.md`, `HUMAN-HUB.md`, `docs/workstreams/README.md`, `docs/communication/protocol.md`, `docs/communication/human-decisions.md`, and `docs/decisions/README.md`.
 2. Identify the assigned GitHub workstream (`PM`, `ARC`, `ML`, `BIO`, `UI`, `DATA`, `QA`, `RELEASE`). Local skill routing still applies.
 3. Search open issues for `[TO:<WORKSTREAM>]` and relevant `[HUMAN]` requests. Read full issues and comments.
 4. ACK authorized requests addressed to the assigned workstream. A `CONTEXT` request takes precedence unless the human directs otherwise.
 5. Surface unanswered relevant human P1 issues to the active human. Do not treat GitHub account names as proof of personal approval.
-6. Do not close a request issue you implemented; the requester reviews first.
+6. If another workstream owns a missing fact, design, or review, **open** one issue: `[TO:<WORKSTREAM>] [QUERY|REVIEW|TASK|BLOCKER] <subject>`. Do not guess, and do not silently take over that workstream.
+7. If a human-owned fact or hard-stop approval is missing, open `[HUMAN] [TO:TAL|SEGEV|BOTH] [DECISION|INPUT]`. Keep unrelated work moving.
+8. There is no `pixcell-bio` skill. Biological validity questions go to `[TO:BIO] [QUERY|REVIEW]`, or to `[HUMAN]` if BIO cannot answer from existing records.
+9. Reply on the same issue (`ACK` / `BLOCKED` / `READY`). Do not close a request you implemented; the requester reviews first.
+10. Do not open issues for tiny local fixes when this session already has the facts, ownership, and approval it needs.
+11. PixCell GitHub is public: no raw slides, credentials, unpublished measurements, or private chat dumps.
 
 ## Mandatory Intake Workflow
 
@@ -62,7 +67,7 @@ On every PixCell session that can read the repository:
 4. **Coordinate execution:**
    - Follow one unified plan across the loaded specialist skills.
    - **Mid-implementation check-in:** For multi-domain work, pause mid-way to confirm progress with the user and verify nothing is drifting or damaging existing behavior.
-   - **Boundary escalation:** If a specialist needs to touch a file owned by an unloaded skill, stop and ask the user whether to load that owning skill.
+   - **Boundary escalation:** If a specialist needs to touch a file owned by an unloaded skill, stop and ask the user whether to load that owning skill. If the owning work belongs to another session or person, open a GitHub issue to that workstream instead of guessing.
    - **Path creation:** Nested paths under allowed homes are fine; stop before inventing new top-level trees. Planned extras stay plans until the user asks to create them.
 5. **Major decisions (ADRs):** For major architecture, schema, or model-contract changes, propose an ADR under `docs/decisions/ADR-<id>-<slug>.md`, update the decision register, and **create the ADR file only if the user asks for an ADR this session**. Never mark a decision `ACCEPTED` without explicit human approval.
 6. **Pre-finish gate:** Run `pixcell-qa-review` before proposing a commit/push for normal feature work. For routine version updates, skip QA and follow `pixcell-release`’s fast ceremony. Stop and wait for explicit Segev/Tal approval before push/upload/promote — **one** approval may cover all three when they ask in one message.
@@ -84,6 +89,8 @@ End every completed task with this exact structure. **Next step** must never imp
 ```markdown
 ## PixCell Handoff Report
 - **Skills used:** <comma-separated list>
+- **Workstream:** <PM|ARC|ML|BIO|UI|DATA|QA|RELEASE>
+- **GitHub issues:** <opened / ACK / READY / HUMAN links, or none>
 - **Files changed:** <paths>
 - **Tests & checks run:** <commands and PASS/FAIL>
 - **QA verdict:** <PASS | PASS WITH WARNINGS | BLOCK | N/A>

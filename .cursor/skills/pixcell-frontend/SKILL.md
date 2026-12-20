@@ -20,6 +20,14 @@ description: Maintains the PixCell React/TypeScript frontend, OpenSeadragon view
 - Cluster promotion & `versions/` snapshots -> `pixcell-release`.
 - Diff review & full release verification -> `pixcell-qa-review`.
 
+## GitHub coordination
+
+- **Workstream:** `UI`
+- Check open `[TO:UI]` issues before changing researcher-facing workflow.
+- If the UI change depends on an API or schema fact, open `[TO:ARC] [QUERY]` or ask `pixcell-backend` in this session.
+- If the UI changes what a box, mask, stain, or cell type means, open `[TO:BIO] [REVIEW]`.
+- Do not change model contracts from the frontend without `[TO:ML]` / `[TO:ARC]` review.
+
 ## Non-Negotiable Invariants
 
 1. **Surgical scope for now:** Focus on bugfixes, wiring new backend/ML features, and clean production `dist/` builds. Do not perform unrequested visual redesigns until a dedicated UI phase is scheduled.

@@ -35,6 +35,14 @@ Cluster `AGENTS.md` + `skills/` are **not** part of upload or promote. Do not co
 - Windows `PixCell.exe` builds -> `pixcell-launcher`.
 - Slurm / active-lease troubleshooting -> `pixcell-cluster`.
 
+## GitHub coordination
+
+- **Workstream:** `RELEASE`
+- Check open `[TO:RELEASE]` and relevant `[HUMAN]` issues before any sync or promote.
+- A GitHub issue marked `READY` is **not** approval to push `main`, sync `development/`, or promote. Those still need explicit Segev or Tal wording.
+- If release work is blocked on app, data, or QA evidence, open `[TO:<WORKSTREAM>] [QUERY|BLOCKER]` instead of promoting around the gap.
+- After an approved sync, report the revision and sparse-checkout result on the requesting issue when one exists.
+
 ## Non-Negotiable Invariants
 
 1. **GitHub-first source of truth:** Never edit live cluster `main/` directly. Every promoted change must be committed and pushed to GitHub `main` first, then pulled into cluster `development/` (`git pull --ff-only` once `development/` tracks `origin/main`). Keep `development/` sparse so `skills/`, `AGENTS.md`, `AGENT-HUB.md`, `HUMAN-HUB.md`, `.github/`, `launcher/`, `.cursor/`, and GitHub-only coordination docs stay out of the building tree; agent-rule updates sync GitHub `.cursor/skills/` → cluster project-root `skills/` plus `AGENTS.md`; Windows installer updates go to `main/launcher/PixCell-Installer.zip` only.

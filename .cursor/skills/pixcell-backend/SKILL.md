@@ -22,6 +22,14 @@ description: Builds and maintains PixCell FastAPI endpoints, SQLAlchemy models, 
 - Running migrations or backups on live cluster `data/annotator.db` -> `pixcell-data`.
 - Frontend UI redesign (deferred) -> keep existing API responses backwards-compatible.
 
+## GitHub coordination
+
+- **Workstream:** `ARC` for shared API/schema/integration; `UI` when the change is mainly researcher-facing workflow.
+- Check the matching inbox before changing a shared contract.
+- Before changing an API, schema, or job contract used by another skill or session, open `[TO:ARC] [REVIEW]` and notify `[TO:UI]` if the researcher workflow changes.
+- Ask `[TO:DATA]` before a schema change that will later touch live `data/`.
+- Do not invent frontend or annotation behavior; query the owning workstream.
+
 ## Non-Negotiable Invariants
 
 1. **No blocking work on the `async` event loop:** Never run synchronous SQLite queries, file I/O, Pillow encodes, or heavy exports directly inside `async def` routes. Use plain `def` routes (FastAPI threadpool), `anyio.to_thread`, or background jobs.

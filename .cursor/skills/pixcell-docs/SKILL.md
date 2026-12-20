@@ -23,6 +23,14 @@ description: Keeps PixCell's README, LAYOUT, and docs guides accurate, split int
 - The code the docs describe -> the owning skill.
 - Decision records and GitHub coordination hubs/templates -> `pixcell-lead`.
 
+## GitHub coordination
+
+- **Workstream:** `PM` for coordination docs; otherwise the workstream whose behavior changed.
+- Check open `[TO:PM]` issues when this session is documenting coordination, and the relevant workstream inbox otherwise.
+- If a guide needs a fact from another workstream, open `[TO:<WORKSTREAM>] [QUERY]` rather than inventing the behavior.
+- After material work, remind the owning workstream to update `docs/context/<ID>.md` and a dated handoff when those files are in use.
+- Do not edit `AGENT-HUB.md`, `HUMAN-HUB.md`, or coordination docs owned by `pixcell-lead`.
+
 ## Non-Negotiable Invariants
 
 1. **Same-change updates:** Any change that alters a path, command, or behavior updates the matching doc in the same change.

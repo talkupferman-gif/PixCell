@@ -19,6 +19,14 @@ description: Governs PixCell microscopy image handling (TIFF/WSI-first slide rea
 - PyTorch model transforms -> `pixcell-ml`.
 - Slurm conversion job submission -> `pixcell-cluster`.
 
+## GitHub coordination
+
+- **Workstream:** `DATA`
+- Check open `[TO:DATA]` issues before conversion or coordinate-contract work.
+- If channel mapping, pixel size, z-order, or stain meaning is uncertain, open `[TO:BIO] [QUERY]` or `[HUMAN] [INPUT]`. Do not invent acquisition metadata.
+- Ask `[TO:ARC]` / `[TO:UI]` when a conversion or slide-serving change affects the app contract.
+- Never put raw slides or unpublished measurements on the public GitHub repo.
+
 ## Non-Negotiable Invariants
 
 1. **TIFF/WSI-first, raw sources stay external:** Keep raw microscopy slides (TIFF, SVS, LIF) in configured external directories (`source.permitted_roots`). Never copy raw slides into `data/`.

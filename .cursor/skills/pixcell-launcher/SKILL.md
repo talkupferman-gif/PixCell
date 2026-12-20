@@ -20,6 +20,14 @@ description: Maintains the Windows PixCell.exe launcher, shared-node SSH lease p
 - Platform backend & API routes -> `pixcell-backend`.
 - Cluster `main/` promotion -> `pixcell-release`.
 
+## GitHub coordination
+
+- **Workstream:** `UI`
+- Check open `[TO:UI]` issues before launcher workflow changes.
+- If a connection, lease, or path contract is unclear, open `[TO:DATA]` or `[TO:RELEASE] [QUERY]`.
+- Ask `[TO:QA] [REVIEW]` when another session needs installer or launcher test evidence.
+- Do not copy `PixCell-Installer.zip` to live `main/launcher/` because an issue is `READY`.
+
 ## Non-Negotiable Invariants
 
 1. **Six-folder cluster paths only:** Always resolve cluster code through `current/` and process state/leases through `data/runtime/`. Never reference legacy `.pilot` or `runtimes/live`.

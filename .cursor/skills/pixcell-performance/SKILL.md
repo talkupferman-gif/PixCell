@@ -27,6 +27,13 @@ description: Measures and enforces PixCell runtime speed budgets for tile openin
 - Cluster hardware and Slurm settings -> `pixcell-cluster`.
 - Code fixes -> the owning skill (for example, PNG round-trips in `slides.py` go to `pixcell-images`; async blocking goes to `pixcell-backend`; DataLoader settings go to `pixcell-ml`; bundle splitting goes to `pixcell-frontend`).
 
+## GitHub coordination
+
+- **Workstream:** `QA` for measurement evidence; `ARC` when a speed budget changes shared design.
+- Check open `[TO:QA]` issues that ask for benchmark evidence.
+- If a regression needs a code fix, open `[TO:<owning workstream>] [TASK]` rather than editing another skill's files.
+- Report measured baselines and new numbers on the requesting issue. Do not treat a missing measurement as a pass.
+
 ## Non-Negotiable Invariants
 
 1. **Measure before optimizing:** No optimization is proposed without a profile or a recorded baseline.

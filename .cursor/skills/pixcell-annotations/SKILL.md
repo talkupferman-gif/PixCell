@@ -23,6 +23,14 @@ description: Governs PixCell annotation semantics, Stage-1 to Stage-2 cell crop 
 - Live DB backups, cluster-wide `data/` migrations & integrity scripts -> `pixcell-data`.
 - ML model inference & training -> `pixcell-ml`.
 
+## GitHub coordination
+
+- **Workstream:** `UI`, with `BIO` review when annotation meaning changes.
+- Check open `[TO:UI]` issues before changing annotation semantics.
+- If a change alters what a saved box, mask, cell type, or completeness flag means biologically, open `[TO:BIO] [REVIEW]`.
+- If the change needs a model-contract or schema answer, open `[TO:ML]` or `[TO:ARC]` instead of guessing.
+- Live `data/` facts that only Tal or Segev know go to `[HUMAN] [INPUT]`.
+
 ## Non-Negotiable Invariants
 
 1. **Stage-2 folder layout (`cell_links.py`):** Preserve Tal's `cell_links.py` setup linking `data/working/projects/.../tiles/.../stage2/<cell>/` to `data/working/history/<cell>/initial` so existing `cell_sets.path` records resolve without breakage.

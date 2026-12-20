@@ -20,6 +20,14 @@ description: Protects PixCell scientific data integrity across cluster data/ (SQ
 - Annotation editing semantics -> `pixcell-annotations`.
 - Code promotion & `versions/` snapshots -> `pixcell-release`.
 
+## GitHub coordination
+
+- **Workstream:** `DATA`
+- Check open `[TO:DATA]` issues before migrations, repairs, or integrity work.
+- If a live-data fact is unknown, open `[HUMAN] [TO:TAL|SEGEV|BOTH] [INPUT]` rather than inspecting or changing live `data/` without approval.
+- Ask `[TO:ARC]` / `[TO:UI]` when a data-contract change affects the app.
+- Do not paste database contents, annotator identities, or unpublished measurements into GitHub issues.
+
 ## Non-Negotiable Invariants
 
 1. **Zero destructive deletes (`rm -rf` forbidden):** Never permanently delete scientific data, backups, or artifacts. Always move obsolete items to `_trash/<YYYY-MM-DD>_<reason>/`. Permanent deletion requires separate, explicit user confirmation.

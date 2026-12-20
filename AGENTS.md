@@ -37,6 +37,7 @@ GitHub is the shared source of truth for communication between independent agent
 - Do not independently change shared interfaces.
 - Perform reproducible tests. Distinguish assumptions from verified results.
 - Request human approval for consequential decisions and for every hard stop in this file.
+- Follow the **GitHub coordination** section in every loaded skill. If another workstream owns a missing fact, open a GitHub issue instead of guessing.
 - Do not close your own request issue. The requester reviews, then replies `ACCEPTED` or `NEEDS_CHANGES`.
 
 ### Before finishing

@@ -24,6 +24,14 @@ description: Maintains PixCell's Python environments, including the app environm
 - Model code that depends on a library version -> `pixcell-ml`.
 - Security scanning of packages -> `pixcell-security`.
 
+## GitHub coordination
+
+- **Workstream:** `RELEASE` for deploy runtime; `ARC` when the change is a shared dependency contract.
+- Check the matching inbox before changing pins or lock files that another session depends on.
+- Ask `[TO:ML]` before changing a library version that model code requires.
+- Ask `[TO:RELEASE]` before any environment change that would affect promote.
+- CUDA/PyTorch pin changes need human approval; open `[HUMAN] [DECISION]` if the active human has not already approved.
+
 ## Non-Negotiable Invariants
 
 1. **Full lock files:** Every environment has a lock file listing every package, including transitive dependencies, with exact versions.

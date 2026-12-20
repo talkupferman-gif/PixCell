@@ -19,6 +19,16 @@ description: Independently reviews git diffs and runs PixCell test suites and si
 
 - **Strictly read-only reviewer:** Never edit production code or silently patch bugs during a review. Report exact `file:line` findings and hand fixes back to the owning specialist skill via `pixcell-lead`.
 
+## GitHub coordination
+
+- **Workstream:** `QA`
+- Check open `[TO:QA]` and relevant `[HUMAN]` issues before reviewing.
+- Answer `[TO:QA] [REVIEW]` requests on the same issue with evidence, commands, and limitations. Mark `READY`; do not close the requester's issue.
+- If a review needs another workstream's facts, open `[TO:<WORKSTREAM>] [QUERY]` instead of assuming.
+- Biological validity is not a QA verdict. Route those questions to `[TO:BIO]` or `[HUMAN]`.
+- A QA `PASS` is not approval to push `main`, sync `development/`, or promote.
+- Do not open a new issue for a routine local pre-commit review unless another session must act on the findings.
+
 ## Non-Negotiable Invariants
 
 1. **Diff-focused review:** Inspect the actual `git diff` and `git status` rather than scanning unrelated files.
@@ -44,6 +54,7 @@ description: Independently reviews git diffs and runs PixCell test suites and si
 - [ ] Run the PixCell failure-mode audit checklist above (including top-level dir check).
 - [ ] Execute targeted test commands for the touched subsystems and record exact results.
 - [ ] Emit the verdict using [verdict.template.md](verdict.template.md).
+- [ ] If the review was requested by a GitHub issue or PR, comment the verdict and evidence there.
 - [ ] If the user only asked to **promote** / update the version, skip this skill entirely unless they explicitly asked for a review — do not invent a multi-minute pytest gate.
 
 ## Mandatory Verification Commands

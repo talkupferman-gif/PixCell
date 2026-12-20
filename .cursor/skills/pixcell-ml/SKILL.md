@@ -25,6 +25,15 @@ description: Designs and maintains PixCell machine learning models, detector fam
 - Slurm `sbatch` templates, partitions, SSH & cluster log hygiene -> `pixcell-cluster`.
 - Live `data/` migrations or dataset freezes -> `pixcell-data`.
 
+## GitHub coordination
+
+- **Workstream:** `ML`
+- Check open `[TO:ML]` issues before starting model work.
+- Ask `[TO:BIO] [QUERY|REVIEW]` before treating a stain, cell type, marker, or model output as biologically valid. There is no local BIO skill.
+- Ask `[TO:QA] [REVIEW]` when another session needs independent test evidence.
+- Ask `[TO:ARC]` before changing a shared model/API contract.
+- Do not declare biological accuracy from synthetic metrics. Label results `synthetic` or `real-tissue`.
+
 ## Non-Negotiable Invariants
 
 1. **Keep the core two-stage pipeline intact:** Stage-1 cell/box detection -> Stage-2 target-conditioned segmentation and morphology. Keep all 3 segmentation pipelines (legacy 2D, volume, cascade) actively maintained and working.

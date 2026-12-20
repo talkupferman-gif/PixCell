@@ -20,6 +20,14 @@ description: Manages ELSC HUJI cluster operations, Slurm CPU/GPU job scheduling,
 - Database backups & `data/` migrations -> `pixcell-data`.
 - Windows `PixCell.exe` launcher packaging -> `pixcell-launcher`.
 
+## GitHub coordination
+
+- **Workstream:** `DATA` for runtime/data jobs; `RELEASE` when the work is deploy or promote.
+- Check the matching inbox before cluster work that another session is waiting on.
+- If another workstream needs job status, paths, or evidence, answer on the GitHub issue with sanitized logs and job IDs.
+- Open `[TO:RELEASE] [BLOCKER]` if Dev/live sync state prevents a requested release step.
+- Never paste SSH credentials, tokens, or private paths into issues. Cluster `development/` must not receive GitHub coordination files.
+
 ## Non-Negotiable Invariants
 
 1. **Multi-user SSH privacy (zero personal credentials):**

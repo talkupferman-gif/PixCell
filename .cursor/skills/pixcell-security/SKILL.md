@@ -20,6 +20,13 @@ description: Enforces PixCell secrets hygiene, login and SSH access controls, an
 - Cluster network, SSH tunnels, and Slurm -> `pixcell-cluster`.
 - Secret scanning of diffs runs inside `pixcell-qa-review`; this skill defines the rules it checks.
 
+## GitHub coordination
+
+- **Workstream:** `ARC`, with human escalation for access and privacy.
+- Check open `[TO:ARC]` and `[HUMAN]` issues before access or secret-loading changes.
+- Account, permission, privacy, or secret-rotation questions go to `[HUMAN] [TO:TAL|SEGEV|BOTH]`. Do not treat a GitHub account name as personal approval.
+- Never put secret values, tokens, or private key material in issues, comments, or context files.
+
 ## Non-Negotiable Invariants
 
 1. **No secret values in output:** Never print, paste, or quote a secret value (signing key, admin password, token, private key) in chat, logs, commits, or skill files.

@@ -27,6 +27,14 @@ description: Owns PixCell's metric and evaluation code for segmentation, detecti
 - Speed of evaluation runs -> `pixcell-performance`.
 - Cluster job submission -> `pixcell-cluster`.
 
+## GitHub coordination
+
+- **Workstream:** `ML`
+- Check open `[TO:ML]` issues that ask for evaluation evidence.
+- If a metric change needs biological interpretation, open `[TO:BIO] [REVIEW]`. Do not convert a metric into a biology claim.
+- If the official metric set or a real-tissue run needs approval, open `[HUMAN] [TO:TAL|SEGEV|BOTH] [DECISION]` unless the active human already answered in this session.
+- Record measured results separately from assumptions, and link evidence on the requesting issue.
+
 ## Non-Negotiable Invariants
 
 1. **Provisional metric set:** The official metric set is not final. Start from what the code computes today: Dice, centerline recall, target precision, target recall, and donor-leakage checks. Changing the official set requires user approval.

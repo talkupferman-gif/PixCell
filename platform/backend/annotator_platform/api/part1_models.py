@@ -428,6 +428,8 @@ def review_proposal(
     tile = db.get(DetectionTile, tile_id)
     if not tile:
         raise HTTPException(404)
+    if tile.complete:
+        raise HTTPException(409, "Tile is complete; reopen it before reviewing proposals")
     job, cfg = _run_context(db, run_id, tile=tile)
     path = _store(job)
     if not path or not path.is_file():

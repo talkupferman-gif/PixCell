@@ -438,6 +438,34 @@ def test_old_off_centre_target_survives_until_the_box_moves(world):
     assert moved["boxes"][0]["target_xy"] == [40, 30]
 
 
+def test_part1_ui_accept_route_saves_the_proposal(world):
+    """UI posts to /part1/runs/.../proposals/{id}, not the legacy detector-runs path."""
+    tile = get_tile(world, "A")
+    url = f"/api/detection-tiles/{world.tiles['A']}/part1/runs/{world.job}/proposals/1"
+    res = post(world, url, decision="accept", version=tile["version"])
+    assert res.status_code == 200, res.text
+    (box,) = res.json()["tile"]["boxes"]
+    assert box["xyxy"] == [100, 100, 140, 140]
+    listed = world.client.get(
+        f"/api/detection-tiles/{world.tiles['A']}/part1/runs/{world.job}/proposals?threshold=0.4",
+        headers=world.headers,
+    )
+    assert listed.status_code == 200, listed.text
+    reviewed = [row for row in listed.json() if row["id"] == 1]
+    assert reviewed and reviewed[0]["reviewed"] is True
+
+
+def test_part1_ui_accept_refuses_a_complete_tile(world):
+    """A completed tile must say so instead of looking like Accept did nothing."""
+    set_complete(world, "A")
+    tile = get_tile(world, "A")
+    url = f"/api/detection-tiles/{world.tiles['A']}/part1/runs/{world.job}/proposals/1"
+    res = post(world, url, decision="accept", version=tile["version"])
+    assert res.status_code == 409, res.text
+    assert "complete" in res.json()["detail"].lower()
+    assert get_tile(world, "A")["boxes"] == []
+
+
 def test_accepting_one_proposal_needs_no_soma(world):
     tile = get_tile(world, "A")
     res = post(world, tile_url(world, "A", "1"), decision="accept", version=tile["version"])

@@ -225,6 +225,10 @@ export default function BoxTilesPage() {
     [proposals, neighbors, colors, runNames],
   );
   const proposal = overlays.find((p) => p.id === selected);
+  const canvasHits = useMemo(
+    () => [...proposals, ...canvasBoxes, ...overlays.filter((row) => row.reviewed)],
+    [proposals, canvasBoxes, overlays],
+  );
 
   async function saveBoxes(next: Box[], version: number, direction?: "undo" | "redo") {
     if (!tile) return tile;
@@ -290,14 +294,30 @@ export default function BoxTilesPage() {
     setSelected("");
   }
 
+  function reviewError(err: unknown) {
+    const raw = err instanceof Error ? err.message : String(err);
+    try {
+      const parsed = JSON.parse(raw) as { detail?: unknown };
+      if (typeof parsed.detail === "string") return parsed.detail;
+    } catch {
+      /* FastAPI already returned plain text. */
+    }
+    return raw;
+  }
+
   async function acceptProposal(p: Overlay, bounds?: number[]) {
-    if (!tile || tile.complete || busy) return;
+    if (!tile) return;
+    if (tile.complete) {
+      setError("This tile is complete. Reopen it to accept model proposals.");
+      return;
+    }
+    if (busy) return;
     try {
       setBusy(true);
       setError("");
       await decide(p, "accept", bounds ? clipToTile(bounds) : undefined);
-    } catch (e: any) {
-      setError(e.message || String(e));
+    } catch (e: unknown) {
+      setError(reviewError(e));
     } finally {
       setBusy(false);
     }
@@ -305,13 +325,18 @@ export default function BoxTilesPage() {
 
   async function decide(p: Overlay, decision: string, bounds?: number[]) {
     if (!tile) return;
-    const result = await api(
+    if (tile.complete) {
+      setError("This tile is complete. Reopen it to accept or reject model proposals.");
+      return;
+    }
+    const result = await api<{ tile: Tile }>(
       `/api/detection-tiles/${tile.id}/part1/runs/${p.run}/proposals/${p.proposal}`,
       { method: "POST", body: JSON.stringify({ decision, bounds, version: tile.version }) },
     );
     setTile(result.tile);
     setBoxes(result.tile.boxes.filter((b: Box) => !b.deleted));
     setTiles((prev) => prev.map((t) => (t.id === result.tile.id ? { ...t, ...result.tile } : t)));
+    setProposals((prev) => prev.filter((row) => row.id !== p.id));
     setReviewing(null);
     setSelected("");
     setTool("select");
@@ -469,11 +494,14 @@ export default function BoxTilesPage() {
             {proposals.length > 0 && <span><i className="swatch" style={{ borderColor: PROPOSAL_COLOR }} /> Not committed yet ({proposals.length})</span>}
             {neighbors.length > 0 && <span className="muted">Boxes reaching in from neighbouring tiles use the same colours.</span>}
           </div>
-          {proposal && !proposal.id.startsWith("error/") && <div>{proposal.run && `Confidence ${proposal.score.toFixed(3)}`} {proposal.reviewed ?
-            <button onClick={()=>setActiveId(proposal.owner)}>Open saved cell’s tile</button> : <>
-            <button disabled={tile.complete||busy} onClick={()=>void acceptProposal(proposal)}>Accept</button>
-            <button disabled={tile.complete||busy} onClick={()=>{setReviewing(proposal);setEditBox("");ruler.deactivate();setTool("select");}}>Redraw and accept</button>
-            <button disabled={tile.complete||busy} onClick={()=>decide(proposal,"reject").catch(e=>setError(e.message))}>Reject</button></>}</div>}
+          {proposal && !proposal.id.startsWith("error/") && <div>{proposal.run && Number.isFinite(proposal.score) && `Confidence ${proposal.score.toFixed(3)}`} {proposal.reviewed ?
+            <button onClick={()=>setActiveId(proposal.owner)}>Open saved cell’s tile</button> : tile.complete ? <>
+            <span className="muted">This tile is complete. Reopen it to accept or reject model proposals.</span>
+            <button type="button" onClick={() => void reopen()}>Reopen tile</button>
+            </> : <>
+            <button disabled={busy} onClick={()=>void acceptProposal(proposal)}>Accept</button>
+            <button disabled={busy} onClick={()=>{setReviewing(proposal);setEditBox("");ruler.deactivate();setTool("select");}}>Redraw and accept</button>
+            <button disabled={busy} onClick={()=>decide(proposal,"reject").catch(e=>setError(reviewError(e)))}>Reject</button></>}</div>}
 
           <div className="cascade-view">
             <AnnotationCanvas
@@ -496,7 +524,7 @@ export default function BoxTilesPage() {
               showMasks={false}
               showOutlines={false}
               fillOpacity={0.3}
-              boxes={[...canvasBoxes,...overlays]}
+              boxes={canvasHits}
               selectedBoxId={selected}
               quickBoxes
               hideTargets

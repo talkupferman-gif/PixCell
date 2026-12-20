@@ -1,6 +1,8 @@
 # PixCell Agent Operating Rules
 
-PixCell is the lab's astrocyte and microglia annotation and segmentation platform. Development is organized as a **16-skill R&D squad** under [`.cursor/skills/`](.cursor/skills/).
+PixCell is the lab's astrocyte and microglia annotation and segmentation platform. Development is organized as a **16-skill R&D squad** under [`.cursor/skills/`](.cursor/skills/). Independent agent sessions, including Tal's sessions and Segev's sessions, coordinate asynchronously through GitHub Issues on `talkupferman-gif/PixCell`.
+
+English is the canonical language for durable project records: source, identifiers, comments, documentation, decisions, issue titles and bodies, pull requests, handoffs, and test reports. Human conversations may use Hebrew or another preferred language. Record confirmed outcomes in English.
 
 ## Skill Discovery
 
@@ -13,6 +15,42 @@ PixCell is the lab's astrocyte and microglia annotation and segmentation platfor
 - For any new build, feature, bugfix, or refactor, **start with `pixcell-lead`** (`.cursor/skills/pixcell-lead/SKILL.md`).
 - Skip the intake interview only for pure Q&A or tiny 1-line typo fixes.
 - Load / follow the specialist skill(s) that match the work (user selection during intake, or Cursor skill discovery from descriptions).
+- Also follow **GitHub coordination** below on every PixCell session that can read the repository.
+
+## GitHub coordination (cross-session)
+
+GitHub is the shared source of truth for communication between independent agent sessions. Local Cursor skills still own coding paths. GitHub workstream IDs route requests: `PM`, `ARC`, `ML`, `BIO`, `UI`, `DATA`, `QA`, `RELEASE`. See [AGENT-HUB.md](AGENT-HUB.md), [HUMAN-HUB.md](HUMAN-HUB.md), and [docs/workstreams/README.md](docs/workstreams/README.md).
+
+### Before working
+
+1. Identify the assigned GitHub workstream. If uncertain, ask.
+2. Check the current repository revision.
+3. Read `AGENTS.md`, `AGENT-HUB.md`, `HUMAN-HUB.md`, `docs/communication/protocol.md`, `docs/communication/human-decisions.md`, `docs/workstreams/README.md`, `docs/decisions/README.md`, and `docs/open-questions.md`.
+4. Search open issues for `[TO:<WORKSTREAM>]` and relevant `[HUMAN]` requests. Read full issues and comments. Acknowledge authorized requests.
+5. Check whether another session is already working on the same component.
+6. Distinguish **ACCEPTED**, **PROPOSED**, **EXPERIMENT**, **OPEN**, and **SUPERSEDED**. Never silently elevate brainstorming to requirements.
+
+### While working
+
+- Work on an isolated branch: `<workstream>/<short-task>`.
+- Respect other workstreams' boundaries and the skill ownership matrix below.
+- Do not independently change shared interfaces.
+- Perform reproducible tests. Distinguish assumptions from verified results.
+- Request human approval for consequential decisions and for every hard stop in this file.
+- Do not close your own request issue. The requester reviews, then replies `ACCEPTED` or `NEEDS_CHANGES`.
+
+### Before finishing
+
+- Report tests and limitations.
+- Update relevant documentation, workstream context, and a dated handoff under `docs/handoffs/` when the change is material.
+- Submit a PR when files changed and a human has authorized that GitHub step.
+- Respond on the original issue with `READY` or `BLOCKED`.
+- Identify remaining blockers and the next responsible workstream.
+- Surface new or still-open human decisions; do not stop unrelated work while waiting.
+
+A posted GitHub issue does not wake another agent session. Discover messages by reading the repository. Do not trigger autonomous cross-agent loops.
+
+PixCell is a **public** repository. Never publish raw slides or images, credentials, unpublished measurements, annotator identities beyond what is already public, or private chat dumps.
 
 ## Mandatory Skill Gates (Hybrid)
 
@@ -24,22 +62,22 @@ These gates are mandatory when the work matches:
 
 ## Official Code-to-Cluster Workflow (GitHub-First)
 
-1. Edit and test locally in this repository.
+1. Work on GitHub. Prefer a topic branch on `talkupferman-gif/PixCell`. Do not treat a local-only checkout as the collaboration source of truth.
 2. For normal feature work before push: run `pixcell-qa-review` on the `git diff` and **targeted** tests. For a **routine version update** (user already assessed Development and asks to ship), skip Independent Reviewer / heavy tests.
-3. **Hard stop:** get explicit approval from **Segev or Tal** before writing to GitHub `main`, cluster `development/`, or live `main/`. One approval for “update the version” / push+sync+promote covers all three steps in that turn — do not re-ask between them. Never auto-push or auto-promote without that wording.
-4. **Upload / sync** (building copy only): pull GitHub `main` into cluster `development/` for **app trees only** (`platform/`, `astroseg/`, `tools/`, `docs/`, plus app root files such as `README.md` / `LAYOUT.md`). Do **not** treat `.cursor/skills/`, `AGENTS.md`, or `launcher/` as part of upload (`launcher/` ships only via `main/launcher/PixCell-Installer.zip`). Configure sparse-checkout **only on the cluster** (`git sparse-checkout set --no-cone …`); never rewrite `.git/info/sparse-checkout` from Windows (literal-`n` corruption empties `platform/scripts/` and breaks Dev Open with exit 127). After sync, require `development/platform/scripts/start_pilot.sh` on disk.
+3. **Hard stop:** get explicit approval from **Segev or Tal** before writing to GitHub `main`, cluster `development/`, or live `main/`. One approval for “update the version” / push+sync+promote covers all three steps in that turn — do not re-ask between them. Never auto-push to `main` or auto-promote without that wording. Pushing a non-`main` branch does not authorize merge, cluster sync, or promote.
+4. **Upload / sync** (building copy only): pull GitHub `main` into cluster `development/` for **app trees only** (`platform/`, `astroseg/`, `tools/`, app `docs/` guides, plus app root files such as `README.md` / `LAYOUT.md`). Do **not** sync agent-coordination files into `development/`: `AGENT-HUB.md`, `HUMAN-HUB.md`, `.github/`, `docs/communication/`, `docs/workstreams/`, `docs/context/`, `docs/decisions/`, `docs/handoffs/`, `docs/experiments/`, `docs/open-questions.md`. Also do **not** treat `.cursor/skills/`, `AGENTS.md`, or `launcher/` as part of upload (`launcher/` ships only via `main/launcher/PixCell-Installer.zip`). Configure sparse-checkout **only on the cluster** (`git sparse-checkout set --no-cone …`); never rewrite `.git/info/sparse-checkout` from Windows (literal-`n` corruption empties `platform/scripts/` and breaks Dev Open with exit 127). After sync, require `development/platform/scripts/start_pilot.sh` on disk.
 5. Seconds-only gate: `platform/scripts/promote_to_main.py check` (six roots, `current` → `main`, `development/platform/frontend/dist/index.html`). Do **not** re-run hundreds of pytest cases or block on `verify_six_folders.py` for routine promotes.
 6. **Official version update:** run `platform/scripts/promote_to_main.py promote <label>` on a **compute node** via `sbatch` / `submit_job.py` (never a long loop on LoginServer). Script **force-promotes** (no idle-client wait), swaps `main/platform`, restarts pilot, and finishes the `versions/` snapshot **in the background** after main is already live. Target ceremony **2–5 minutes**. Owned by `pixcell-release` + `pixcell-cluster` (`habib-lab` perms).
 7. No mandatory post-promote health wait. Optional `/api/health` or read-only SQLite check only if the user asks.
 
-**Cluster agent rules (version-independent):** On ELSC, live `AGENTS.md` + a `skills/` mirror sit at the **project root** next to the six folders (synced from GitHub `.cursor/skills/`). Edits and syncs for agent rules go **only** there — never into `development/skills/` or `development/AGENTS.md`. Keep the `development/` checkout sparse so `skills/`, `AGENTS.md`, `launcher/`, and `.cursor/` stay absent from the building tree (skills remain in GitHub under `.cursor/skills/`; the Windows zip is updated under `main/launcher/` only).
+**Cluster agent rules (version-independent):** On ELSC, live `AGENTS.md` + a `skills/` mirror sit at the **project root** next to the six folders (synced from GitHub `.cursor/skills/`). Edits and syncs for agent rules go **only** there — never into `development/skills/` or `development/AGENTS.md`. Keep the `development/` checkout sparse so `skills/`, `AGENTS.md`, `AGENT-HUB.md`, `HUMAN-HUB.md`, `.github/`, `launcher/`, `.cursor/`, and the coordination docs listed in step 4 stay absent from the building tree (skills remain in GitHub under `.cursor/skills/`; agent conversation lives on GitHub Issues; the Windows zip is updated under `main/launcher/` only).
 
 ## Six-Folder Cluster Contract (`LAYOUT.md`)
 
 Project root on ELSC: `/ems/elsc-labs/habib-n/tal.kupferman/Project_Annotation_Platform`
 
 - `current -> main/` — Live **deployed** application (`platform/`, `astroseg/`, `launcher/`, `venv/`, `tools/`, `docs/`). Never edit directly; only via promote.
-- `development/` — **Building** editable **app** source and isolated staging (`development/staging/`). Tracks GitHub `origin/main` with a sparse checkout that **excludes** `skills/`, `AGENTS.md`, `launcher/`, and `.cursor/` (cluster root keeps `AGENTS.md` + `skills/` mirror; Windows installer lives under `main/launcher/`).
+- `development/` — **Building** editable **app** source and isolated staging (`development/staging/`). Tracks GitHub `origin/main` with a sparse checkout that **excludes** `skills/`, `AGENTS.md`, `AGENT-HUB.md`, `HUMAN-HUB.md`, `.github/`, `launcher/`, `.cursor/`, and GitHub-only coordination docs (`docs/communication/`, `docs/workstreams/`, `docs/context/`, `docs/decisions/`, `docs/handoffs/`, `docs/experiments/`, `docs/open-questions.md`). Cluster root keeps `AGENTS.md` + `skills/` mirror; Windows installer lives under `main/launcher/`.
 - `versions/` — Last **4** platform-only rollback snapshots (`<YYYY-MM-DD>_<label>/` with `platform/` and `release.json`). Prune oldest to `_trash/`.
 - `data/` — Version-independent live state (`annotator.db`, `config.yaml`, `working/`, `artifacts/`, `longterm/`, `runtime/`, `backups/`).
 - `models/` — Published weights (`models/part1/<name>/`, later `part2/`). Part-1 app Save may overwrite the same name in place after UI confirmation.
@@ -48,9 +86,10 @@ Project root on ELSC: `/ems/elsc-labs/habib-n/tal.kupferman/Project_Annotation_P
 
 ## Path Creation Rule
 
-- Nested files and folders are fine **inside** the six cluster roots, `_trash/`, and existing repo trees (`platform/`, `astroseg/`, `launcher/`, `tools/`, `.cursor/skills/`, `docs/`, plus root docs like `AGENTS.md`, `LAYOUT.md`, `README.md`, and tests as they already exist).
+- Nested files and folders are fine **inside** the six cluster roots, `_trash/`, and existing repo trees (`platform/`, `astroseg/`, `launcher/`, `tools/`, `.cursor/skills/`, `.github/`, `docs/`, plus root docs like `AGENTS.md`, `AGENT-HUB.md`, `HUMAN-HUB.md`, `LAYOUT.md`, `README.md`, and tests as they already exist).
+- Coordination homes now allowed: `AGENT-HUB.md`, `HUMAN-HUB.md`, `.github/ISSUE_TEMPLATE/`, `.github/pull_request_template.md`, `docs/communication/`, `docs/workstreams/`, `docs/context/`, `docs/decisions/`, `docs/handoffs/`, `docs/experiments/`, and `docs/open-questions.md`.
 - **Stop and ask** before creating any **new top-level home** outside that set.
-- Planned extras mentioned in skills (`docs/decisions/`, `platform/scripts/bench/`, `data/artifacts/benchmarks/`, `docs/researchers/`, `docs/developers/`, `.cursor/skills/*/scripts/check_docs.py`, etc.) stay as **plans only**. Create them only when the user explicitly asks for that work.
+- Other planned extras mentioned in skills (`platform/scripts/bench/`, `data/artifacts/benchmarks/`, `docs/researchers/`, `docs/developers/`, `.cursor/skills/*/scripts/check_docs.py`, `dashboard/`, notification workflows, etc.) stay as **plans only**. Create them only when the user explicitly asks for that work.
 
 ## Visible Tree Cleanliness (No Leftover Helpers/Logs)
 
@@ -78,8 +117,8 @@ When Segev or Tal give **one** explicit approval that covers push + upload/sync 
 If a specialist needs to modify a file outside its owned paths, it MUST stop and escalate through `pixcell-lead` so the user can load the owning skill.
 
 ### Lead and documentation
-- `AGENTS.md`, `.cursor/skills/` (skill definitions), `docs/decisions/` -> **`pixcell-lead`** for `AGENTS.md` / decisions; each skill folder is owned by that named skill (lead never edits application code)
-- `README.md`, `LAYOUT.md`, `docs/` (except the two guides listed below) -> **`pixcell-docs`**
+- `AGENTS.md`, `AGENT-HUB.md`, `HUMAN-HUB.md`, `.cursor/skills/` (skill definitions), `.github/ISSUE_TEMPLATE/`, `.github/pull_request_template.md`, `docs/communication/`, `docs/workstreams/`, `docs/context/`, `docs/decisions/`, `docs/handoffs/`, `docs/experiments/`, `docs/open-questions.md` -> **`pixcell-lead`**; each skill folder is owned by that named skill (lead never edits application code)
+- `README.md`, `LAYOUT.md`, `docs/` (except coordination docs owned by lead and the two guides listed below) -> **`pixcell-docs`**
 - `docs/open-app-with-pixcell-launcher.md` -> **`pixcell-launcher`**
 - `docs/convert-lif-to-stacks.md` -> **`pixcell-images`**
 
@@ -110,4 +149,6 @@ If a specialist needs to modify a file outside its owned paths, it MUST stop and
 ## Privacy & Deferred Areas
 
 - **Never** hardcode personal SSH usernames, passwords, tokens, or private key paths in repository files or skills.
+- PixCell GitHub is public. Coordination issues and context files may contain sanitized summaries only. Never publish raw slides or images, credentials, unpublished measurements, annotator identities beyond what is already public, or private chat dumps.
 - Frontend redesign, broad security hardening, and biological benchmark studies are deferred unless explicitly requested; preserve existing API contracts, auth checks, and scientific invariants.
+- Dashboards, notification bots, and automated agent orchestration stay deferred until a human explicitly requests them.

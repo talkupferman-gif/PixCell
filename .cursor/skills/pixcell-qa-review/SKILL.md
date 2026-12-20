@@ -25,7 +25,7 @@ description: Independently reviews git diffs and runs PixCell test suites and si
 2. **Strict verdict gate:** Always return a structured verdict using [verdict.template.md](verdict.template.md): `PASS`, `PASS WITH WARNINGS`, or `BLOCK`. Any **Critical** finding MUST produce `BLOCK` and prevent push or promotion even if the feature appears to work.
 3. **PixCell failure-mode audit (check on every diff):**
    - Skill-boundary violations (did a specialist edit files outside its `AGENTS.md` ownership?)
-   - Unplanned **new top-level** directories outside the six cluster roots, `_trash/`, and existing repo trees (`platform/`, `astroseg/`, `launcher/`, `tools/`, `.cursor/skills/`, `docs/`, plus existing root docs/tests). Nested paths under allowed homes are fine; planned extras must not appear unless the user asked for that work.
+   - Unplanned **new top-level** directories outside the six cluster roots, `_trash/`, and existing repo trees (`platform/`, `astroseg/`, `launcher/`, `tools/`, `.cursor/skills/`, `.github/`, `docs/`, plus existing root docs such as `AGENTS.md`, `AGENT-HUB.md`, `HUMAN-HUB.md`, `LAYOUT.md`, `README.md`, and tests). Nested paths under allowed homes are fine; planned extras must not appear unless the user asked for that work.
    - Visible-tree clutter: helper `_setup_*.sh`, `*-setup*.log`, or stray `slurm-*.out` left in project root, `development/` root, or `main/` root (those belong under `data/artifacts/jobs/…`, `data/runtime/`, `train/…`, or `_trash/…`).
    - Blocking synchronous DB/disk/export work inside FastAPI `async def` routes
    - Lazy-loading regressions (opening a stack reading `boxes_json`, slide pixels, or `data/working/`)

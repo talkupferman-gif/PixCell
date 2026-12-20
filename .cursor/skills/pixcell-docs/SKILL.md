@@ -10,18 +10,18 @@ description: Keeps PixCell's README, LAYOUT, and docs guides accurate, split int
 - **Owns:**
   - `README.md`
   - `LAYOUT.md`
-  - `docs/` (researcher and developer guides, the two-stage research and validation docs)
+  - `docs/` (researcher and developer guides, the two-stage research and validation docs), except coordination paths owned by `pixcell-lead`
   - The planned split: `docs/researchers/` and `docs/developers/` (create the folders when the split is made)
   - Documentation check script, planned at `.cursor/skills/pixcell-docs/scripts/check_docs.py`
 - **Not owned here:**
   - `docs/open-app-with-pixcell-launcher.md` -> `pixcell-launcher`
   - `docs/convert-lif-to-stacks.md` -> `pixcell-images`
-  - `AGENTS.md` and `docs/decisions/` -> `pixcell-lead`
+  - `AGENTS.md`, `AGENT-HUB.md`, `HUMAN-HUB.md`, `docs/communication/`, `docs/workstreams/`, `docs/context/`, `docs/decisions/`, `docs/handoffs/`, `docs/experiments/`, and `docs/open-questions.md` -> `pixcell-lead`
 
 ## Out of Scope / Handoffs
 
 - The code the docs describe -> the owning skill.
-- Decision records -> `pixcell-lead`.
+- Decision records and GitHub coordination hubs/templates -> `pixcell-lead`.
 
 ## Non-Negotiable Invariants
 

@@ -7,8 +7,8 @@ description: Coordinates PixCell development by running a guided intake intervie
 
 ## Purpose & Scope
 
-- **Role:** Master coordinator and router for the PixCell 16-skill R&D squad.
-- **Owns (docs only):** `AGENTS.md` and planned `docs/decisions/` (create ADR files only when the user asks for an ADR this session). All other docs belong to `pixcell-docs`.
+- **Role:** Master coordinator and router for the PixCell 16-skill R&D squad, and owner of GitHub cross-session coordination.
+- **Owns (docs only):** `AGENTS.md`, `AGENT-HUB.md`, `HUMAN-HUB.md`, `.github/ISSUE_TEMPLATE/`, `.github/pull_request_template.md`, `docs/communication/`, `docs/workstreams/`, `docs/context/`, `docs/decisions/`, `docs/handoffs/`, `docs/experiments/`, and `docs/open-questions.md`. Create ADR files only when the user asks for an ADR this session. Other docs belong to `pixcell-docs`, except the launcher and LIF guides named in `AGENTS.md`.
 - **Skip intake only for:** Pure Q&A or tiny 1-line typo fixes.
 
 ## Out of Scope / Forbidden
@@ -37,9 +37,20 @@ description: Coordinates PixCell development by running a guided intake intervie
 | Documentation | `pixcell-docs` | `README.md`, `LAYOUT.md`, `docs/` guides and the docs check |
 | Metrics | `pixcell-evaluation` | Evaluation code, `metrics.json` next to each model |
 
+## GitHub inbox check
+
+On every PixCell session that can read the repository:
+
+1. Read `AGENT-HUB.md`, `HUMAN-HUB.md`, `docs/workstreams/README.md`, and `docs/decisions/README.md`.
+2. Identify the assigned GitHub workstream (`PM`, `ARC`, `ML`, `BIO`, `UI`, `DATA`, `QA`, `RELEASE`). Local skill routing still applies.
+3. Search open issues for `[TO:<WORKSTREAM>]` and relevant `[HUMAN]` requests. Read full issues and comments.
+4. ACK authorized requests addressed to the assigned workstream. A `CONTEXT` request takes precedence unless the human directs otherwise.
+5. Surface unanswered relevant human P1 issues to the active human. Do not treat GitHub account names as proof of personal approval.
+6. Do not close a request issue you implemented; the requester reviews first.
+
 ## Mandatory Intake Workflow
 
-1. **Assess request:** Map affected files against the ownership matrix in `AGENTS.md`.
+1. **Assess request:** Map affected files against the ownership matrix in `AGENTS.md`. Check the GitHub inbox as above.
 2. **Run guided intake (`AskQuestion`):**
    - Ask 1-2 short scoping questions (goal, cluster/data impact, or ambiguity).
    - Present the recommended specialist skill(s) as a multi-select choice so the user can confirm which skills apply (Cursor may also discover them from `.cursor/skills/` descriptions).
@@ -53,7 +64,7 @@ description: Coordinates PixCell development by running a guided intake intervie
    - **Mid-implementation check-in:** For multi-domain work, pause mid-way to confirm progress with the user and verify nothing is drifting or damaging existing behavior.
    - **Boundary escalation:** If a specialist needs to touch a file owned by an unloaded skill, stop and ask the user whether to load that owning skill.
    - **Path creation:** Nested paths under allowed homes are fine; stop before inventing new top-level trees. Planned extras stay plans until the user asks to create them.
-5. **Major decisions (ADRs):** For major architecture, schema, or model-contract changes, propose an ADR under planned `docs/decisions/YYYY-MM-DD-<slug>.md` and **create the file only if the user asks for an ADR this session**.
+5. **Major decisions (ADRs):** For major architecture, schema, or model-contract changes, propose an ADR under `docs/decisions/ADR-<id>-<slug>.md`, update the decision register, and **create the ADR file only if the user asks for an ADR this session**. Never mark a decision `ACCEPTED` without explicit human approval.
 6. **Pre-finish gate:** Run `pixcell-qa-review` before proposing a commit/push for normal feature work. For routine version updates, skip QA and follow `pixcell-release`’s fast ceremony. Stop and wait for explicit Segev/Tal approval before push/upload/promote — **one** approval may cover all three when they ask in one message.
 
 ## Hard Stops

@@ -10,6 +10,12 @@ PixCell contains the annotation web app, AstroSeg package and Windows launcher. 
 - `launcher/` — Windows `PixCell.exe` source, tests, and installer zip
 - `tools/lif_conversion/` — Leica LIF → stack conversion scripts
 - `docs/` — stage guides (linked below)
+- [`AGENT-HUB.md`](AGENT-HUB.md) — how agent sessions coordinate through GitHub Issues
+- [`HUMAN-HUB.md`](HUMAN-HUB.md) — how agents request decisions from Tal or Segev
+
+## Agent coordination
+
+Independent agent sessions use GitHub Issues as the shared inbox. Start with [`AGENTS.md`](AGENTS.md) and [`AGENT-HUB.md`](AGENT-HUB.md). Local coding ownership remains the 16 skills under `.cursor/skills/`. Cross-session requests use workstream IDs `PM`, `ARC`, `ML`, `BIO`, `UI`, `DATA`, `QA`, and `RELEASE`.
 
 ## Guides (by stage)
 

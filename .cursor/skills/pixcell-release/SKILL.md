@@ -20,12 +20,12 @@ description: Orchestrates the PixCell GitHub-first release cycle, cluster develo
 
 | User wording | Meaning | Target |
 |---|---|---|
-| Upload / sync (to cluster) | Pull GitHub `main` into the building **app** checkout | Cluster `development/` (sparse: no `skills/` / `AGENTS.md` / `launcher/`) |
+| Upload / sync (to cluster) | Pull GitHub `main` into the building **app** checkout | Cluster `development/` (sparse: no `skills/` / `AGENTS.md` / `AGENT-HUB.md` / `HUMAN-HUB.md` / `.github/` / `launcher/` / coordination docs) |
 | Official version update / promote | Install accepted build as live app + snapshot | Cluster `main/` + `versions/` |
 | Rollback | Restore a `versions/` snapshot into live `main/` | Cluster `main/` |
 | Agent-rule sync (separate) | Update version-independent agent operating rules | Cluster **project root** `AGENTS.md` + `skills/` mirror (from GitHub `.cursor/skills/`) |
 
-Cluster `AGENTS.md` + `skills/` are **not** part of upload or promote. Do not copy them into `development/`. When the user asks to update agent rules on the cluster, sync GitHub `.cursor/skills/` → project-root `skills/` (and `AGENTS.md`) next to the six folders.
+Cluster `AGENTS.md` + `skills/` are **not** part of upload or promote. Do not copy them into `development/`. GitHub agent-coordination files also stay off `development/`: `AGENT-HUB.md`, `HUMAN-HUB.md`, `.github/`, `docs/communication/`, `docs/workstreams/`, `docs/context/`, `docs/decisions/`, `docs/handoffs/`, `docs/experiments/`, and `docs/open-questions.md`. Keep existing app docs in `docs/` (`two-stage-*.md`, launcher/LIF/cluster guides, and similar). When the user asks to update agent rules on the cluster, sync GitHub `.cursor/skills/` → project-root `skills/` (and `AGENTS.md`) next to the six folders.
 
 ## Out of Scope / Handoffs
 
@@ -37,7 +37,7 @@ Cluster `AGENTS.md` + `skills/` are **not** part of upload or promote. Do not co
 
 ## Non-Negotiable Invariants
 
-1. **GitHub-first source of truth:** Never edit live cluster `main/` directly. Every promoted change must be committed and pushed to GitHub `main` first, then pulled into cluster `development/` (`git pull --ff-only` once `development/` tracks `origin/main`). Keep `development/` sparse so `skills/`, `AGENTS.md`, `launcher/`, and `.cursor/` stay out of the building tree; agent-rule updates sync GitHub `.cursor/skills/` → cluster project-root `skills/` plus `AGENTS.md`; Windows installer updates go to `main/launcher/PixCell-Installer.zip` only.
+1. **GitHub-first source of truth:** Never edit live cluster `main/` directly. Every promoted change must be committed and pushed to GitHub `main` first, then pulled into cluster `development/` (`git pull --ff-only` once `development/` tracks `origin/main`). Keep `development/` sparse so `skills/`, `AGENTS.md`, `AGENT-HUB.md`, `HUMAN-HUB.md`, `.github/`, `launcher/`, `.cursor/`, and GitHub-only coordination docs stay out of the building tree; agent-rule updates sync GitHub `.cursor/skills/` → cluster project-root `skills/` plus `AGENTS.md`; Windows installer updates go to `main/launcher/PixCell-Installer.zip` only.
 1b. **Sparse-checkout hygiene (Dev launcher break class):** Configure sparse **only** on the cluster via `git sparse-checkout init --no-cone` + `git sparse-checkout set --no-cone …` (or a heredoc written **on the remote**). **Never** pipe a PowerShell/`echo` sparse file from Windows — `\n` often becomes a literal `n`, collapsing patterns into one garbage line (`/afsn/binn/…`). That marks hundreds of tracked files skip-worktree; `platform/scripts/` can look empty while `git ls-files` still lists them. Dev Open then fails with SSH exit **127** (`start_pilot.sh` missing) while live `main/` still works. After every sync: `test -f development/platform/scripts/start_pilot.sh` and `cat -A .git/info/sparse-checkout` must show real `$` newlines, not glued `afsn`. Segev-owned leftover `.cursor/` may warn on unlink — ignore those warnings; do **not** “fix” them by rewriting sparse from Windows.
 2. **Release label standard:** Use short, descriptive kebab-case labels (e.g., `tile-grid-update`, `yolo11-adapter`) producing `versions/<YYYY-MM-DD>_<label>/`.
 3. **Fast routine promote (target 2–5 minutes):** When Segev/Tal ask to update the version, they have already assessed the `development/` build. **Do not** re-run the full pytest suite, Independent Reviewer, or long staging verifies. Clean checklist only:
@@ -51,7 +51,7 @@ Cluster `AGENTS.md` + `skills/` are **not** part of upload or promote. Do not co
 ## Workflow Checklist
 
 - [ ] **One approval (routine version update):** When Segev/Tal approve a single “update the version” / push+sync+promote request, that approval covers `git push origin main`, `development/` sync, and `promote_to_main.py promote <label>`. Do not re-ask between those steps. Separate wording still needed if they only asked for one of those actions.
-- [ ] **Upload:** pull GitHub `main` into cluster `development/` (sparse excludes for `skills/` + `AGENTS.md` + `launcher/` + `.cursor/`). Confirm dist via `promote_to_main.py check`.
+- [ ] **Upload:** pull GitHub `main` into cluster `development/` (sparse excludes for `skills/` + `AGENTS.md` + `AGENT-HUB.md` + `HUMAN-HUB.md` + `.github/` + `launcher/` + `.cursor/` + `docs/communication/` + `docs/workstreams/` + `docs/context/` + `docs/decisions/` + `docs/handoffs/` + `docs/experiments/` + `docs/open-questions.md`). Confirm dist via `promote_to_main.py check`.
 - [ ] **Post-sync gate (mandatory):** confirm `development/platform/scripts/start_pilot.sh` exists and is executable, and `development/platform/frontend/dist/index.html` exists. If either is missing, **stop** — do not tell the user Dev is ready. A broken sparse-checkout (see invariant below) can leave `platform/scripts/` empty while `git status` still looks fine.
 - [ ] **Run promote on a compute node via `sbatch` / `submit_job.py`** (`elscn.q`, log under `data/artifacts/jobs/<label>/`). **Never** leave a long promote loop on LoginServer. Script force-promotes (no idle wait, no health poll); snapshot continues in background. After the swap returns, enforce `habib-lab` group perms on `main/platform` (`pixcell-cluster`); apply the same to `versions/<snapshot>/` once the background snapshot finishes.
 - [ ] Skip Independent Reviewer and full pytest for routine version updates. Skip blocking post-promote health unless the user asks.

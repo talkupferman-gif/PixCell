@@ -78,7 +78,8 @@ export function Part1TileModels({
   const [models, setModels] = useState<Model[]>([]);
   const [modelId, setModelId] = useState("");
   const [runs, setRuns] = useState<Run[]>([]);
-  const [runId, setRunId] = useState("");
+  /** `undefined` = not chosen yet; `""` = explicit "No masks"; otherwise a run id. */
+  const [runId, setRunId] = useState<string | undefined>(undefined);
   const [threshold, setThreshold] = useState(0.4);
   const [busy, setBusy] = useState(false);
   const [watchId, setWatchId] = useState("");
@@ -96,9 +97,19 @@ export function Part1TileModels({
     const list = await api<Run[]>(`/api/detection-tiles/${tileId}/part1/runs`);
     const finished = list.filter((r) => r.status === "completed");
     setRuns(finished);
-    setRunId((prev) => (prev && finished.some((r) => r.id === prev) ? prev : finished[0]?.id || ""));
+    setRunId((prev) => {
+      if (prev === "") return ""; // keep explicit "No masks"
+      if (prev && finished.some((r) => r.id === prev)) return prev;
+      if (prev === undefined) return finished[0]?.id; // first open: default to latest
+      return finished[0]?.id || "";
+    });
     return finished;
   }
+
+  useEffect(() => {
+    setRunId(undefined);
+    onOverlay([]);
+  }, [tileId]);
 
   useEffect(() => {
     if (!open) return;
@@ -146,10 +157,16 @@ export function Part1TileModels({
     return () => clearInterval(timer);
   }, [watchId]);
 
+  // Keep run overlays while Models is collapsed / on another tab until the user
+  // picks "No masks" in View previous runs (runId === "").
   useEffect(() => {
     let active = true;
-    onOverlay([]);
-    if (!open || tab !== "view" || !runId) return;
+    if (!runId) {
+      onOverlay([]);
+      return () => {
+        active = false;
+      };
+    }
     api<any[]>(`/api/detection-tiles/${tileId}/part1/runs/${runId}/proposals?threshold=${threshold}`)
       .then((rows) => {
         if (!active) return;
@@ -172,7 +189,7 @@ export function Part1TileModels({
     return () => {
       active = false;
     };
-  }, [open, tab, runId, threshold, tileId, version, refresh]);
+  }, [runId, threshold, tileId, version, refresh]);
 
   async function runTile() {
     if (!modelId) return;
@@ -292,7 +309,12 @@ export function Part1TileModels({
                 <p className="muted">No previous runs available for this tile.</p>
               ) : (
                 <>
-                  <select value={runId} onChange={(e) => setRunId(e.target.value)}>
+                  <select
+                    value={runId ?? ""}
+                    onChange={(e) => setRunId(e.target.value)}
+                    aria-label="Previous run overlay"
+                  >
+                    <option value="">No masks</option>
                     {runs.map((r) => (
                       <option key={r.id} value={r.id}>
                         {r.name} · {r.id.slice(0, 8)}

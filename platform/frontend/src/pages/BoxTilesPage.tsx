@@ -4,7 +4,7 @@ import AnnotationCanvas, { ToolMode } from "../components/AnnotationCanvas";
 import { api, uid, isGuest } from "../lib/api";
 import { Part1StackModels } from "../components/Part1StackModels";
 import { Overlay, Part1TileModels } from "../components/Part1TileModels";
-import { HAND, PROPOSAL_COLOR, Sourced, sourceColors, sourceLabel } from "../lib/boxSources";
+import { COMMITTED, PROPOSAL_COLOR, Sourced, sourceColors, sourceLabel } from "../lib/boxSources";
 
 import { EditorTools, useHistory, useRuler, useEditorKeys } from "../components/EditorTools";
 
@@ -201,7 +201,7 @@ export default function BoxTilesPage() {
       const label = sourceLabel(b, runNames);
       count[label] = (count[label] || 0) + 1;
     }
-    return Object.entries(count).sort(([a], [b]) => (a === HAND ? -1 : b === HAND ? 1 : a.localeCompare(b)));
+    return Object.entries(count).sort(([a], [b]) => (a === COMMITTED ? -1 : b === COMMITTED ? 1 : a.localeCompare(b)));
   }, [boxes, runNames]);
 
   const canvasBoxes = useMemo(() => {

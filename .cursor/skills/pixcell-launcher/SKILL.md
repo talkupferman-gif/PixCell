@@ -55,4 +55,4 @@ When packaging a new installer zip, verify clean extraction and confirm the pack
 
 ## Hard Stops
 
-Stop and ask the user before copying `PixCell-Installer.zip` into live cluster `main/launcher/` or pushing to GitHub `origin/main`.
+Stop and ask the user before copying `PixCell-Installer.zip` into live cluster `main/launcher/` or pushing to GitHub `origin/main` or GitHub `origin/development`.

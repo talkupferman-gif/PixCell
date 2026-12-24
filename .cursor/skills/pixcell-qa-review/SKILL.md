@@ -13,7 +13,7 @@ description: Independently reviews git diffs and runs PixCell test suites and si
   - `platform/scripts/e2e_server.py` (end-to-end test server)
   - Pre-commit / pre-push `git diff` review (not a full re-test gate for promote)
   - Future GitHub Actions CI workflows (`.github/workflows/`)
-- **Mandatory gate:** Loaded via `pixcell-lead` / user / skill discovery before any commit proposal or `git push origin main` (hybrid gate in `AGENTS.md`). Remains read-only during review. **Do not** re-run the full pytest suite merely because the user asked to promote an already-tested `development/` build — that belongs to `pixcell-release` (clean promote).
+- **Mandatory gate:** Loaded via `pixcell-lead` / user / skill discovery before any commit proposal or `git push origin main` / `git push origin development` (hybrid gate in `AGENTS.md`). Remains read-only during review. **Do not** re-run the full pytest suite merely because the user asked to promote an already-tested `development/` build — that belongs to `pixcell-release` (clean promote).
 
 ## Out of Scope / Strict Independence
 
@@ -71,4 +71,4 @@ pytest platform/tests/ astroseg/tests/ launcher/tests/ tools/lif_conversion/test
 
 ## Hard Stops
 
-Block any `git push origin main` or live `data/` write whenever the verdict is `BLOCK`. Never imply auto-push or auto-promote after a `PASS` — hand back to the user for explicit approval. Promote execution is `pixcell-release` + user approval, not a QA full-suite gate.
+Block any `git push origin main`, `git push origin development`, or live `data/` write whenever the verdict is `BLOCK`. Never imply auto-push or auto-promote after a `PASS` — hand back to the user for explicit approval. Promote execution is `pixcell-release` + user approval, not a QA full-suite gate. GitHub `main` stays consistent with the live project version. Cluster Development tracks GitHub `development`.

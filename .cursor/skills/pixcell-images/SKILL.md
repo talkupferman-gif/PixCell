@@ -54,4 +54,4 @@ pytest platform/tests/test_stage1_wsi.py platform/tests/test_lif_stacks.py
 
 ## Hard Stops
 
-Stop and ask the user before registering converted stacks into live cluster `data/annotator.db` or pushing to GitHub `origin/main`.
+Stop and ask the user before registering converted stacks into live cluster `data/annotator.db` or pushing to GitHub `origin/main` or GitHub `origin/development`.

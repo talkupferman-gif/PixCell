@@ -70,5 +70,5 @@ Never claim biological accuracy from synthetic test results; explicitly label me
 
 ## Hard Stops
 
-Stop and ask the user before pruning seed checkpoints, deleting live `data/` contents outside an app-driven cascade delete, or pushing changes to GitHub `origin/main`.
+Stop and ask the user before pruning seed checkpoints, deleting live `data/` contents outside an app-driven cascade delete, or pushing changes to GitHub `origin/main` or GitHub `origin/development`.
 Part-1 Save overwrite of `models/part1/<name>/` is allowed when the user confirmed in the app UI; do not silently overwrite outside that flow.

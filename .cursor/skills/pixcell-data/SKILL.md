@@ -59,4 +59,4 @@ Expected exit code `0`: SQLite `integrity_check` OK, all `cell_sets.path` exist 
 **ALWAYS stop and ask the user** before:
 - Writing to or migrating anything under live cluster `data/`
 - Deleting anything from `_trash/`
-- Pushing script changes to GitHub `origin/main`
+- Pushing script changes to GitHub `origin/main` or GitHub `origin/development`

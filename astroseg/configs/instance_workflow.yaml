@@ -1,0 +1,8 @@
+# Side-project instance proposals. These defaults do not replace two-model,
+# volume, or cascade configs. Outputs are unreviewed proposals.
+method: dapi_seeded_zlink
+min_area: 8
+min_distance: 4
+min_iou: 0.2
+max_morphology_voxels: 32000000
+seed: 0

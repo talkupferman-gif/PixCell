@@ -60,7 +60,7 @@ On every PixCell session that can read the repository:
    - Ask 1-2 short scoping questions (goal, cluster/data impact, or ambiguity).
    - Present the recommended specialist skill(s) as a multi-select choice so the user can confirm which skills apply (Cursor may also discover them from `.cursor/skills/` descriptions).
    - **Always gate these when in scope (hybrid):**
-     - `pixcell-qa-review` before commit proposal or `git push origin main` for normal feature work (targeted tests). **Skip** for routine version updates when the user only asks to ship already-tested `development/`.
+     - `pixcell-qa-review` before commit proposal or `git push origin main` / `git push origin development` for normal feature work (targeted tests). **Skip** for routine version updates when the user only asks to ship already-tested `development/`.
      - `pixcell-cluster` whenever ELSC / Slurm / SSH / live paths are involved.
      - `pixcell-release` whenever the user means upload/sync to `development/` or an official version update (promote/rollback).
 3. **Follow the relevant skills:** Read `.cursor/skills/<skill>/SKILL.md` for every skill in scope.
@@ -78,6 +78,7 @@ Always pause and get explicit user approval before:
 - Modifying anything under cluster `main/` or `data/`
 - Running `platform/scripts/promote_to_main.py` (`promote` or `rollback`) — approver may be **Segev or Tal**
 - Pushing to GitHub `origin/main`
+- Pushing to GitHub `origin/development`
 - Syncing / uploading into cluster `development/`
 
 One Segev/Tal “update the version” approval in the same turn may cover push + sync + promote together.

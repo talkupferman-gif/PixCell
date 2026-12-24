@@ -13,7 +13,7 @@ Create a human request only when the agent genuinely needs a human-owned fact, p
 - unpublished experimental facts, equipment, or data availability
 - privacy, consent, or sharing of lab data
 - hard-to-reverse or cross-workstream decisions where agents cannot converge
-- any action already listed as a hard stop in [AGENTS.md](../../AGENTS.md): push to GitHub `main`, cluster `development/` sync, promote/rollback, or writes to live cluster `main/` or `data/`
+- any action already listed as a hard stop in [AGENTS.md](../../AGENTS.md): push to GitHub `main` or GitHub `development`, cluster `development/` sync, promote/rollback, or writes to live cluster `main/` or `data/`
 
 For a reversible local implementation choice, make a documented provisional assumption and proceed. If technical disagreement is inside agent scope, first ask the affected workstreams. Do not ask humans to resolve every technical detail.
 

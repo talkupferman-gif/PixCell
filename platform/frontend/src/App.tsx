@@ -14,6 +14,7 @@ const BoxTilesPage = lazy(() => import("./pages/BoxTilesPage"));
 const MorphologyPage = lazy(() => import("./pages/MorphologyPage"));
 const TrainPage = lazy(() => import("./pages/TrainPage"));
 const ModelsPage = lazy(() => import("./pages/ModelsPage"));
+const InstanceWorkflowPage = lazy(() => import("./pages/InstanceWorkflowPage"));
 
 function CascadeRoute() {
   const { stackId } = useParams();
@@ -96,6 +97,14 @@ export default function App() {
           element={
             <Private>
               <ProjectPage />
+            </Private>
+          }
+        />
+        <Route
+          path="/projects/:projectId/instances"
+          element={
+            <Private>
+              <InstanceWorkflowPage />
             </Private>
           }
         />

@@ -66,4 +66,4 @@ Each lock file must regenerate with no diff when rebuilt from the same inputs.
 Stop and ask the user before:
 - Replacing or modifying anything inside cluster `main/venv` or `main/venv/detectors`
 - Changing the pinned CUDA or PyTorch build
-- Pushing dependency changes to GitHub `origin/main`
+- Pushing dependency changes to GitHub `origin/main` or GitHub `origin/development`

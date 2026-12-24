@@ -27,6 +27,23 @@ class BrowseIn(BaseModel):
     path: str
 
 
+class LifBrowseIn(BaseModel):
+    path: str
+
+
+class LifProjectCreate(BaseModel):
+    name: str
+    lif_path: str
+    description: str = ""
+    detector_tile_size: int = 4096
+    detector_overlap: int = 512
+    workflow: str = "instance_masks"
+
+
+class LifImportIn(BaseModel):
+    lif_path: str
+
+
 class ProjectCreate(BaseModel):
     name: str
     description: str = ""
@@ -36,6 +53,17 @@ class ProjectCreate(BaseModel):
     stain: str = ""
     detector_tile_size: int = 4096
     detector_overlap: int = 512
+    workflow: str = "two_model"
+
+
+class InstanceRunIn(BaseModel):
+    method: str = "dapi_seeded_zlink"
+    allow_real_tissue: bool = False
+    depth_reviewer: str = ""
+    depth_evidence: str = ""
+    min_area: int = 8
+    min_distance: int = 4
+    min_iou: float = 0.2
 
 
 class ProjectDetectorSettings(BaseModel):

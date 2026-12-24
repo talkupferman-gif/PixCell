@@ -64,4 +64,4 @@ pytest platform/tests/test_stage2_annotate.py platform/tests/test_stage3_collab.
 
 ## Hard Stops
 
-Stop and ask the user before modifying live cluster `data/working/` or `data/annotator.db`, or pushing to GitHub `origin/main`.
+Stop and ask the user before modifying live cluster `data/working/` or `data/annotator.db`, or pushing to GitHub `origin/main` or GitHub `origin/development`.

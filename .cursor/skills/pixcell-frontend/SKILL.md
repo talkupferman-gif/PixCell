@@ -58,4 +58,4 @@ When touching core annotation or cascade workflows, also run Playwright E2E spec
 
 ## Hard Stops
 
-Stop and ask the user before pushing to GitHub `origin/main` or deploying a built frontend to cluster `main/`.
+Stop and ask the user before pushing to GitHub `origin/main` or GitHub `origin/development`, or deploying a built frontend to cluster `main/`.

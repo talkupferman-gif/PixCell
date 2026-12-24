@@ -59,4 +59,4 @@ Stop and ask the user before:
 - Rotating the signing key or the admin password (this logs everyone out)
 - Changing any value in live cluster `data/config.yaml`
 - Adding, removing, or changing a user account or access level that the request did not name
-- Pushing any change to GitHub `origin/main`
+- Pushing any change to GitHub `origin/main` or GitHub `origin/development`

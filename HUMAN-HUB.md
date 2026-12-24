@@ -35,7 +35,7 @@ Every request includes:
 - what work depends on the answer
 - what work can continue independently
 
-Agents advance reversible work independently and escalate material decisions or human-only facts. Existing PixCell hard stops remain in force: push to GitHub `main`, cluster sync, promote/rollback, and live-data writes still need explicit Segev or Tal approval.
+Agents advance reversible work independently and escalate material decisions or human-only facts. Existing PixCell hard stops remain in force: push to GitHub `main` or GitHub `development`, cluster Development sync, promote/rollback, and live-data writes still need explicit Segev or Tal approval. GitHub `main` stays aligned with the live project version.
 
 [Human escalation protocol](docs/communication/human-decisions.md) | [Agent Hub](AGENT-HUB.md) | [Decision register](docs/decisions/README.md)
 

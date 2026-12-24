@@ -15,7 +15,7 @@ Last baseline: 2026-12-20.
 | UI | User interface | Annotation platform interface and researcher workflow | Awaiting context capture |
 | DATA | Data and reproducibility | LIF/stack conversion, cluster `data/`, provenance, reproducibility | Awaiting context capture |
 | QA | Quality assurance | Independent review and test evidence | Awaiting context capture |
-| RELEASE | Release and cluster deploy | GitHub `main`, cluster `development/` sync, promote/rollback ceremony | Awaiting context capture |
+| RELEASE | Release and cluster deploy | GitHub `development` for Development sync, GitHub `main` for the live version, promote/rollback ceremony | Awaiting context capture |
 
 A missing `docs/context/<ID>.md` means that workstream has not captured context yet. Do not invent its contents.
 

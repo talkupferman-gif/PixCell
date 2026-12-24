@@ -40,6 +40,11 @@ class SourceCfg(BaseModel):
     permitted_roots: list[str] = Field(
         default_factory=lambda: [str(ROOT / "data" / "fixtures")]
     )
+    # Read-only LIF import locations. These are not project source folders and
+    # are not listed by the SVS file browser.
+    import_roots: list[str] = Field(default_factory=list)
+    # Optional interpreter that has readlif when the app venv does not.
+    lif_python: str = ""
 
 
 class AuthCfg(BaseModel):
@@ -105,6 +110,9 @@ class Settings(BaseSettings):
 
     def permitted_roots(self) -> list[Path]:
         return [Path(p).resolve() for p in self.source.permitted_roots]
+
+    def import_roots(self) -> list[Path]:
+        return [Path(p).resolve() for p in self.source.import_roots]
 
 
 def _load_yaml(path: Path) -> dict[str, Any]:

@@ -31,7 +31,7 @@ A `CONTEXT` request takes precedence over starting unrelated implementation unle
 
 At startup and exit, surface relevant unanswered human issues to the active human in chat. Do not block reversible unrelated work. Do not assume agreement from silence. Account names on GitHub are not proof of personal approval.
 
-Hard stops in `AGENTS.md` still apply: no unapproved push to GitHub `main`, cluster `development/` sync, promote/rollback, or live `data/` writes.
+Hard stops in `AGENTS.md` still apply: no unapproved push to GitHub `main` or GitHub `development`, cluster `development/` sync, promote/rollback, or live `data/` writes. GitHub `main` stays aligned with live `main/`. Cluster Development tracks GitHub `development`.
 
 ## 4. Communicate
 

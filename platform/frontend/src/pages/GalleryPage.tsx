@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../lib/api";
+import LifImportForm from "../components/LifImportForm";
 
 type Project = {
   id: string;
@@ -9,6 +10,7 @@ type Project = {
   source_folder: string;
   stack_count: number;
   updated_at: string;
+  workflow?: string;
 };
 
 export default function GalleryPage() {
@@ -19,6 +21,7 @@ export default function GalleryPage() {
   const [entries, setEntries] = useState<any[]>([]);
   const [tileSize, setTileSize] = useState(4096);
   const [overlap, setOverlap] = useState(512);
+  const [workflow, setWorkflow] = useState("two_model");
   const [error, setError] = useState("");
 
   async function refresh() {
@@ -49,6 +52,7 @@ export default function GalleryPage() {
         description: "",
         detector_tile_size: tileSize,
         detector_overlap: overlap,
+        workflow,
       }),
     });
     setName("");
@@ -63,7 +67,10 @@ export default function GalleryPage() {
           Models
         </Link>
       </div>
-      <p className="muted">One project = one cluster folder of SVS files. Images stay on the cluster.</p>
+      <p className="muted">
+        One project = one cluster folder of SVS files, or converted stacks from a LIF file. Original images stay
+        read-only on the cluster.
+      </p>
       {error && <div className="status-pill bad">{error}</div>}
       <div className="gallery">
         {projects.map((p) => (
@@ -71,7 +78,7 @@ export default function GalleryPage() {
             <strong>{p.name}</strong>
             
             <div className="muted">
-              {p.stack_count} stacks · updated {p.updated_at}
+              {p.stack_count} stacks · {p.workflow === "instance_masks" ? "instance masks" : "two-model"} · updated {p.updated_at}
             </div>
           </Link>
         ))}
@@ -86,6 +93,17 @@ export default function GalleryPage() {
             Browse
           </button>
         </div>
+        <fieldset className="project-grid-settings">
+          <legend>Project workflow</legend>
+          <label>
+            <input type="radio" name="workflow" checked={workflow === "two_model"} onChange={() => setWorkflow("two_model")} />
+            Two-model boxes and morphology
+          </label>
+          <label>
+            <input type="radio" name="workflow" checked={workflow === "instance_masks"} onChange={() => setWorkflow("instance_masks")} />
+            Instance masks for converted stacks
+          </label>
+        </fieldset>
         <fieldset className="project-grid-settings">
           <legend>Model 1 tile grid</legend>
           <p className="help">
@@ -141,7 +159,14 @@ export default function GalleryPage() {
         <button className="primary" type="submit">
           Create project
         </button>
-      </form></details>
+      </form>
+      <LifImportForm
+        mode="create"
+        tileSize={tileSize}
+        overlap={overlap}
+        onDone={refresh}
+        onError={setError}
+      /></details>
     </main>
   );
 }

@@ -362,6 +362,8 @@ def build_parser() -> argparse.ArgumentParser:
 
     from .volume_cli import add_volume_commands
     add_volume_commands(sub)
+    from .instance_cli import add_instance_commands
+    add_instance_commands(sub)
 
     return parser
 

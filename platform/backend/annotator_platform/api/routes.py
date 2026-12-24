@@ -65,6 +65,7 @@ from annotator_platform.services.jobs import (
 )
 from annotator_platform.services.paths import (
     list_svs_in_folder,
+    resolve_project_slide_path,
     resolve_under_permitted,
 )
 from annotator_platform.services.slides import get_slide_service
@@ -198,12 +199,17 @@ GLOBAL_ADMIN_ROUTES = {
     ("POST", "/files/browse"),
     ("GET", "/files/preview"),
     ("POST", "/projects"),
+    ("GET", "/lif/import-roots"),
+    ("POST", "/lif/browse"),
+    ("POST", "/projects/lif"),
 }
 
 # Project settings, server data imports, datasets and GPU/CPU jobs. Editors only annotate.
 MANAGER_ROUTES = {
     ("PATCH", "/projects/{project_id}/detector-settings"),
     ("POST", "/projects/{project_id}/stacks"),
+    ("POST", "/projects/{project_id}/lif-import"),
+    ("POST", "/projects/{project_id}/stacks/{stack_id}/instance-run"),
     ("POST", "/projects/{project_id}/jobs/train"),
     ("POST", "/projects/{project_id}/jobs/predict"),
     ("POST", "/jobs/{job_id}/cancel"),
@@ -413,6 +419,7 @@ def list_projects(
                 "stain": p.stain,
                 "updated_at": p.updated_at.isoformat(),
                 "stack_count": count,
+                "workflow": getattr(p, "workflow", None) or "two_model",
             }
         )
     return out
@@ -433,6 +440,9 @@ def create_project(
         raise HTTPException(422, "detector_tile_size must be 256..8192")
     if overlap < 0 or overlap >= tile_size:
         raise HTTPException(422, "detector_overlap must be >= 0 and < tile size")
+    workflow = body.workflow if body.workflow in {"two_model", "instance_masks"} else None
+    if workflow is None:
+        raise HTTPException(422, "workflow must be two_model or instance_masks")
     project = Project(
         name=body.name,
         description=body.description,
@@ -442,6 +452,7 @@ def create_project(
         stain=body.stain,
         detector_tile_size=tile_size,
         detector_overlap=overlap,
+        workflow=workflow,
     )
     db.add(project)
     db.flush()
@@ -486,6 +497,7 @@ def get_project(
         "stain": p.stain,
         "detector_tile_size": getattr(p, "detector_tile_size", None) or 4096,
         "detector_overlap": getattr(p, "detector_overlap", None) or 512,
+        "workflow": getattr(p, "workflow", None) or "two_model",
         "stacks": [
             {
                 "id": s.id,
@@ -549,7 +561,7 @@ def create_stack(
         width = height = levels = 0
         if not plane.missing and plane.filename:
             abs_path = str((folder / plane.filename).resolve())
-            resolve_under_permitted(abs_path)
+            resolve_project_slide_path(abs_path, project)
             info = get_slide_service().info(Path(abs_path))
             width, height, levels = info.width, info.height, info.levels
             if body.pixel_size_x_um == 0.25 and info.mpp_x:

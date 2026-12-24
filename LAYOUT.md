@@ -1,6 +1,6 @@
 # PixCell cluster layout
 
-Use `development/` to edit and test code with a staging configuration. The lab launcher serves `current -> main/`. Keep the shared environment, launcher and AstroSeg package in `main/`. Install the Windows client from `main/launcher/PixCell-Installer.zip`. GitHub agent-coordination files stay on GitHub and are not part of the `development/` checkout.
+Use `development/` to edit and test code with a staging configuration. Cluster `development/` tracks GitHub `development`. GitHub `main` stays consistent with the live cluster `main/` version. The lab launcher serves `current -> main/`. Keep the shared environment, launcher and AstroSeg package in `main/`. Install the Windows client from `main/launcher/PixCell-Installer.zip`. GitHub agent-coordination files stay on GitHub and are not part of the `development/` checkout.
 
 | Directory | Contents |
 |---|---|

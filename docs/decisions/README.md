@@ -4,8 +4,9 @@ Accepted status means explicit human approval, not a suggestion. Proposed decisi
 
 | ID | Status | Decision | Basis |
 |---|---|---|---|
-| D001 | ACCEPTED | Official code-to-cluster workflow is GitHub-first: edit locally, then sync cluster `development/` from GitHub `main` | [AGENTS.md](../../AGENTS.md) operating rules |
-| D002 | ACCEPTED | Segev or Tal must explicitly approve writes to GitHub `main`, cluster `development/`, or live cluster `main/`. One approval may cover push + sync + promote only when that combined scope is requested in the same turn | [AGENTS.md](../../AGENTS.md) hard stops |
+| D001 | SUPERSEDED | Official code-to-cluster workflow is GitHub-first: edit locally, then sync cluster `development/` from GitHub `main` | Superseded by D012 on 2026-12-24 |
+| D002 | ACCEPTED | Segev or Tal must explicitly approve writes to GitHub `main`, GitHub `development`, cluster `development/`, or live cluster `main/`. One approval may cover merge-to-main + promote only when that combined scope is requested in the same turn | [AGENTS.md](../../AGENTS.md) hard stops |
+| D012 | ACCEPTED | GitHub `main` stays consistent with the live cluster `main/` version. Cluster `development/` tracks GitHub `development`. Feature work is previewed on Development before merge to `main` | Active human instruction, 2026-12-24 |
 | D003 | ACCEPTED | Cluster project uses the six-folder contract: `main/`, `development/`, `versions/`, `data/`, `models/`, `train/`, plus `_trash/` | [AGENTS.md](../../AGENTS.md) and [LAYOUT.md](../../LAYOUT.md) |
 | D004 | ACCEPTED | Durable project records are written in English | Existing PixCell docs practice and this coordination system |
 | D005 | ACCEPTED | GitHub Issues on `talkupferman-gif/PixCell` are the asynchronous coordination channel between independent agent sessions | Coordination-system plan approval 2026-12-20 |

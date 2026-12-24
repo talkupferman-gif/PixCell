@@ -143,7 +143,7 @@ def test_editor_cannot_use_manager_or_global_routes(client, auth_header, fixture
         db.commit()
     params = {
         "project_id": project["id"], "job_id": job_id, "tile_id": tile_id, "stack_id": stack["id"],
-        "model_id": "detector-1",
+        "model_id": "detector-1", "train_id": "train-1", "run_id": "run-1",
     }
 
     for method, path in sorted(MANAGER_ROUTES):
@@ -156,6 +156,9 @@ def test_editor_cannot_use_manager_or_global_routes(client, auth_header, fixture
         ("POST", "/api/files/browse", {"json": {"path": str(fixture_dir)}}),
         ("GET", "/api/files/preview", {"params": {"path": str(fixture_dir / "plane_a.tif")}}),
         ("POST", "/api/auth/users", {"json": {"username": "x", "password": "long-enough-password"}}),
+        ("GET", "/api/lif/import-roots", {}),
+        ("POST", "/api/lif/browse", {"json": {"path": str(fixture_dir)}}),
+        ("POST", "/api/projects/lif", {"json": {"name": "x", "lif_path": str(fixture_dir / "plane_a.tif")}}),
     ]:
         res = client.request(method, path, headers=editor, **kwargs)
         assert res.status_code == 403, (method, path, res.text)

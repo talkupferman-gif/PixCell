@@ -81,7 +81,7 @@ Expected: 0 unexpected local `ssh` processes; login-node stale count **0**; pids
 
 ## Hard Stops
 
-Stop and ask the user before restarting the pilot when users have active leases, writing to cluster `main/` or `data/`, or pushing to GitHub `origin/main`.
+Stop and ask the user before restarting the pilot when users have active leases, writing to cluster `main/` or `data/`, or pushing to GitHub `origin/main` or GitHub `origin/development`.
 
 ## Dev vs live pilot scripts
 

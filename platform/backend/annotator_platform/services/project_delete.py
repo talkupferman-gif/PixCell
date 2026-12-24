@@ -169,7 +169,12 @@ def hard_delete_project(db: Session, project: Project) -> dict:
                 moved.append(moved_path)
 
     for stack_id in stack_ids:
-        for relative in (Path("masks") / stack_id, Path("snapshots") / stack_id):
+        for relative in (
+            Path("masks") / stack_id,
+            Path("snapshots") / stack_id,
+            Path("p") / stack_id,
+            Path("working") / "p" / stack_id,
+        ):
             for base in {storage_root, data_root}:
                 moved_path = _quarantine(base / relative, trash_root, permitted)
                 if moved_path:

@@ -71,6 +71,10 @@ def create_app() -> FastAPI:
     app.include_router(management_router, prefix="/api")
     from annotator_platform.api.stack_versions import router as stack_versions_router
     app.include_router(stack_versions_router, prefix="/api")
+    from annotator_platform.api.lif_intake import router as lif_intake_router
+    app.include_router(lif_intake_router, prefix="/api")
+    from annotator_platform.api.instance_workflow import router as instance_router
+    app.include_router(instance_router, prefix="/api")
     app.include_router(ws_router)
 
     dist = settings.app.frontend_dist
@@ -88,6 +92,7 @@ def create_app() -> FastAPI:
             "/login",
             "/help",
             "/projects/{project_id}",
+            "/projects/{project_id}/instances",
             "/projects/{project_id}/jobs",
             "/projects/{project_id}/morphology",
             "/projects/{project_id}/train",

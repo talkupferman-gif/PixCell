@@ -126,6 +126,12 @@ def _ensure_project_detector_columns(engine) -> None:
                     "ALTER TABLE projects ADD COLUMN detector_overlap INTEGER DEFAULT 512"
                 )
             )
+        if "workflow" not in cols:
+            conn.execute(
+                text(
+                    "ALTER TABLE projects ADD COLUMN workflow VARCHAR(32) DEFAULT 'two_model'"
+                )
+            )
 
 
 def _bootstrap_admin() -> None:

@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { api } from "../lib/api";
+import LifImportForm from "../components/LifImportForm";
 
 export default function ProjectPage() {
   const { projectId } = useParams();
@@ -162,11 +163,22 @@ export default function ProjectPage() {
         </button>
       </form>)
     :view==="boxes"?<>{stackList(false)}{!project.stacks.length&&<p>Add a stack to start annotating boxes.</p>}<Link className="guest-hidden" to={home+"?view=add"}>Add stack</Link></>
-    :<><div className="workflow-choices">
+    :<>{project.workflow==="instance_masks"?<div className="workflow-choices">
+      <Link to={home+"/instances"}><strong>Instance masks</strong><span>Run proposal full-morphology instance masks on converted LIF stacks and review overlays.</span></Link>
+      <Link to={home+"?view=boxes"}><strong>Open stacks</strong><span>Inspect converted planes in the existing viewer. Two-model boxes stay available for SVS projects.</span></Link>
+    </div>:<div className="workflow-choices">
       <Link to={boxes}><strong>Annotate Boxes (Model 1)</strong><span>Find cells and review bounding boxes on slide tiles.</span></Link>
       <Link to={home+"/morphology"}><strong>Annotate Morphology (Model 2)</strong><span>Trace cell shapes in reviewed cell crops.</span></Link>
-    </div><details className="project-tools guest-hidden"><summary>Project tools</summary>
+    </div>}<details className="project-tools guest-hidden"><summary>Project tools</summary>
       <details><summary>Manage stacks</summary>{stackList(true)}<Link to={home+"?view=add"}>Add stack</Link>
+      {project.can_manage_stacks && (
+        <LifImportForm
+          mode="import"
+          projectId={projectId}
+          onDone={refresh}
+          onError={setError}
+        />
+      )}
       {project.can_manage_stacks&&<details><summary>Trash ({project.trash.length})</summary>
         {project.trash.length===0?<p>Trash is empty.</p>:<ul className="stack-list">{project.trash.map((s:any)=><li key={s.id}>{s.name} <button disabled={busy} onClick={()=>change(s.id,"restore")}>Restore</button></li>)}</ul>}</details>}</details>
       <details><summary>Tile grid settings</summary><form

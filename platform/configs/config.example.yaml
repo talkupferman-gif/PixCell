@@ -25,6 +25,10 @@ source:
     - ./data/fixtures
     # Cluster example:
     # - /ems/elsc-labs/habib-n/tal.kupferman/svs_data
+  # Read-only LIF import locations. These are not project source folders.
+  import_roots: []
+  # Optional Python that has readlif when the app environment does not.
+  lif_python: ""
 
 auth:
   session_hours: 168

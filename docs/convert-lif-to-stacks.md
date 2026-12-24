@@ -53,12 +53,12 @@ through the Pillow fallback, detector jobs do not).
 # environment (once)
 ssh cluster 'cd <work> && python3 /ems/elsc-labs/habib-n/Shared/lab-tools/cluster/submit_job.py -o logs/ --no-r-script -c 2 -m 4g -J lif-env --no-notify "bash <work>/tools/lif_conversion/setup_env.sh"'
 
-PY=/ems/elsc-labs/habib-n/tal.kupferman/Project_Annotation_Platform/lif/lif_env/bin/python
+PY=<lif_env>/bin/python
 $PY tools/lif_conversion/lif_to_stacks.py inventory --lif <file.lif> [...] --out inventory.json
 $PY tools/lif_conversion/lif_to_stacks.py plan      --lif <file.lif>              # expected disk usage
-$PY tools/lif_conversion/lif_to_stacks.py convert   --lif <file.lif> [--elements NAME ...] --out-root <lif/lif_converted>
-$PLATFORM_PY tools/lif_conversion/lif_to_stacks.py validate --root <lif/lif_converted>/<lif>
-$PY tools/lif_conversion/verify_conversion.py --stack-root <lif/lif_converted>/<lif>
+$PY tools/lif_conversion/lif_to_stacks.py convert   --lif <file.lif> [--elements NAME ...] --out-root <converted-root>
+$PLATFORM_PY tools/lif_conversion/lif_to_stacks.py validate --root <converted-root>/<lif>
+$PY tools/lif_conversion/verify_conversion.py --stack-root <converted-root>/<lif>
 ```
 
 `convert` is idempotent: complete stacks (`COMPLETE.json` with the same converter version and layout) are
@@ -69,20 +69,39 @@ root is inside the raw-data tree.
 ## Output layout
 
 ```
-lif/lif_converted/<lif stem>/<element slug>/
+<converted-root>/<lif stem>/<element slug>/
     norm_params.json
     astro/      plane_0000.tif ... stack.json provenance.json COMPLETE.json
     microglia/  plane_0000.tif ... stack.json provenance.json COMPLETE.json
 ```
 
+## Project intake in the app
+
+Configure `source.import_roots` with the read-only folder that holds the LIF files. Do not add that folder to
+`source.permitted_roots` unless it is also an SVS project source. The SVS browser still lists only
+`permitted_roots`.
+
+An administrator can create a project from a LIF path, or import another LIF into a project that was created
+from LIF. SVS projects keep their original source folder. The app:
+
+1. Opens the LIF read-only and leaves the original file in place.
+2. Converts selected stacks into `working/projects/<project_id>/converted` (or `cell_sets/<project_id>/converted`
+   when the six-folder layout is off).
+3. Runs validate and `verify_conversion.py` before registration.
+4. Registers the converted stacks so they open in the existing viewer.
+
+If the app environment does not include `readlif`, set `source.lif_python` to an interpreter that does.
+Original LIF files are never copied into project storage.
+
 ## Registering in the platform
 
-The project `source_folder` must be the converted root and that root must be in the instance's
-`source.permitted_roots`. Use a throwaway or test instance first.
+Manual registration still works for a converted root that is already the project `source_folder`. That root must
+be readable by the instance: either listed in `source.permitted_roots`, or the per-project converted folder
+created by LIF intake. Use a throwaway or test instance first.
 
 ```bash
 ANNOTATOR_PASSWORD=... python register_converted_stacks.py --base-url http://127.0.0.1:PORT --username admin \
-    --stack-root <lif/lif_converted> [--dry-run] [--group-by lif_pack]
+    --stack-root <converted-root> [--dry-run] [--group-by lif_pack]
 ```
 
 ## Tests

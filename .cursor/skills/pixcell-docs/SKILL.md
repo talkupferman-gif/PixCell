@@ -61,4 +61,4 @@ The script must exit with code 0 before any doc change is handed off.
 Stop and ask the user before:
 - Deleting any guide that has not been reviewed in the current change
 - Moving a guide between audience folders
-- Pushing documentation changes to GitHub `origin/main`
+- Pushing documentation changes to GitHub `origin/main` or GitHub `origin/development`

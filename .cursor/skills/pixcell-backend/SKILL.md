@@ -62,4 +62,4 @@ Also run any targeted test files for touched routes (e.g., `test_cascade_api.py`
 
 ## Hard Stops
 
-Stop and ask the user before touching live cluster `data/annotator.db` or `data/config.yaml`, or pushing to GitHub `origin/main`.
+Stop and ask the user before touching live cluster `data/annotator.db` or `data/config.yaml`, or pushing to GitHub `origin/main` or GitHub `origin/development`.

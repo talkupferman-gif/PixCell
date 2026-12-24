@@ -66,6 +66,7 @@ class Project(Base):
     # Model-1 detection grid — chosen when the project is created, not per tile visit.
     detector_tile_size: Mapped[int] = mapped_column(Integer, default=4096)
     detector_overlap: Mapped[int] = mapped_column(Integer, default=512)
+    workflow: Mapped[str] = mapped_column(String(32), default="two_model")
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
 

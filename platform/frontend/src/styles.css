@@ -138,6 +138,10 @@ a {
   grid-template-columns: 260px minmax(0, 1fr);
 }
 
+.workspace.instance-workspace .canvas-wrap {
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+
 .panel {
   background: var(--panel);
   border-right: 1px solid var(--border);

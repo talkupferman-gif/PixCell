@@ -58,7 +58,13 @@ function Shell({ children }: { children: React.ReactNode }) {
           </>
         )}
       </header>
-      {showStackHistory && stackId && <StackHistory key={stackId} stackId={stackId} />}
+      {showStackHistory && stackId && (
+        <StackHistory
+          key={stackId}
+          stackId={stackId}
+          compact={/^\/projects\/[^/]+\/stacks\/[^/]+$/.test(pathname)}
+        />
+      )}
       <div className="shell-main">{children}</div>
     </div>
   );

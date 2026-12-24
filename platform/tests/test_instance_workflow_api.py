@@ -107,8 +107,7 @@ def test_instance_run_writes_proposal_overlay(lif_env):
             "op_type": "draw_new",
             "payload": {
                 "plane_id": stack["planes"][0]["id"],
-                "points": [[20, 20], [28, 24], [34, 30]],
-                "radius": 4,
+                "points": [[20, 20], [40, 20], [40, 40], [20, 40]],
                 "grade": 0,
             },
         },

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import AnnotationCanvas, { ToolMode } from "../components/AnnotationCanvas";
+import AnnotationCanvas from "../components/AnnotationCanvas";
 import { drafts, forget, remember } from "../lib/draftQueue";
 import { api, getToken, uid } from "../lib/api";
 
@@ -49,13 +49,11 @@ export default function InstanceStackPage() {
   const { projectId, stackId } = useParams();
   const [stack, setStack] = useState<StackDetail | null>(null);
   const [planeIndex, setPlaneIndex] = useState(0);
-  const [mode, setMode] = useState<ToolMode>("draw");
   const [showMasks, setShowMasks] = useState(true);
-  const [fillOpacity, setFillOpacity] = useState(0.35);
-  const [brushRadius, setBrushRadius] = useState(6);
   const [handCells, setHandCells] = useState<ViewerCell[]>([]);
   const [proposalCells, setProposalCells] = useState<ViewerCell[]>([]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [mergeFrom, setMergeFrom] = useState<string | null>(null);
   const [revision, setRevision] = useState(0);
   const [error, setError] = useState("");
   const [saveState, setSaveState] = useState("saved");
@@ -192,20 +190,41 @@ export default function InstanceStackPage() {
   }
 
   async function onLoopComplete(points: { x: number; y: number }[]) {
-    if (!plane) return;
-    const handIds = selectedIds.filter((id) => !id.startsWith("proposal:"));
-    if (mode === "erase" && selectedIds.some((id) => id.startsWith("proposal:")) && handIds.length === 0) {
-      setError("Proposal masks are not editable. Draw a new training mask instead.");
+    if (!plane || points.length < 3) return;
+    setMergeFrom(null);
+    await sendOp("draw_new", {
+      plane_id: plane.id,
+      points: points.map((point) => [point.x, point.y]),
+      grade: 0,
+    });
+  }
+
+  async function onDeleteAt(_point: { x: number; y: number }, maskHit: boolean, cellId?: string | null) {
+    if (!maskHit || !cellId) return;
+    if (cellId.startsWith("proposal:")) {
+      setError("Proposal masks are unreviewed and are not deleted here. Ctrl-click a hand mask.");
       return;
     }
-    const pts = points.map((point) => [point.x, point.y]);
-    if (mode === "erase") {
-      await sendOp("erase", { plane_id: plane.id, points: pts, cell_ids: handIds, radius: brushRadius });
-    } else if (handIds.length === 1 && mode === "draw") {
-      await sendOp("add_to_cell", { cell_id: handIds[0], plane_id: plane.id, points: pts, radius: brushRadius });
-    } else {
-      await sendOp("draw_new", { plane_id: plane.id, points: pts, grade: 0, radius: brushRadius });
+    setMergeFrom(null);
+    await sendOp("delete", { cell_id: cellId, cell_ids: [cellId] });
+    setSelectedIds([]);
+  }
+
+  async function onMergeAt(_point: { x: number; y: number }, cellId: string | null) {
+    if (!cellId || cellId.startsWith("proposal:")) {
+      setError("Alt-click two hand masks to merge.");
+      return;
     }
+    if (!mergeFrom || mergeFrom === cellId) {
+      setMergeFrom(cellId);
+      setSelectedIds([cellId]);
+      setError("Alt-click the other hand mask to merge.");
+      return;
+    }
+    await sendOp("merge", { cell_ids: [mergeFrom, cellId] });
+    setMergeFrom(null);
+    setSelectedIds([]);
+    setError("");
   }
 
   if (!stack || !plane) {
@@ -219,8 +238,9 @@ export default function InstanceStackPage() {
         <h3>{stack.name}</h3>
         <div className="status-pill">{saveState}</div>
         <p className="help">
-          Left-drag paints a brush mask. Right-drag pans. X shows or hides masks. Not every nucleus
-          is a marked cell.
+          Right-click to start an outline, trace with a 2 px brush, then right-click again to color
+          the mask. Left-drag pans. Ctrl-click deletes. Alt-click two hand masks to merge. X shows
+          or hides masks. Not every nucleus is a marked cell.
         </p>
         <h4>Hand masks</h4>
         <div className="cell-list">
@@ -249,63 +269,24 @@ export default function InstanceStackPage() {
             </button>
           ))}
         </div>
-        {selectedIds[0] && !selectedIds[0].startsWith("proposal:") && (
-          <button
-            onClick={() => sendOp("delete", { cell_id: selectedIds[0], cell_ids: selectedIds })}
-          >
-            Delete selected mask
-          </button>
-        )}
       </aside>
       <div className="canvas-wrap">
-        <div className="toolbar">
-          {(["select", "draw", "erase"] as ToolMode[]).map((item) => (
-            <button key={item} className={mode === item ? "active" : ""} onClick={() => setMode(item)}>
-              {item}
-            </button>
-          ))}
-          <button onClick={() => setShowMasks((value) => !value)}>Masks (X)</button>
-          <label className="muted">
-            Brush
-            <input
-              aria-label="Brush radius"
-              type="range"
-              min={1}
-              max={24}
-              step={1}
-              value={brushRadius}
-              onChange={(e) => setBrushRadius(Number(e.target.value))}
-            />
-          </label>
-          <label className="muted">
-            Opacity
-            <input
-              type="range"
-              min={0.1}
-              max={0.9}
-              step={0.05}
-              value={fillOpacity}
-              onChange={(e) => setFillOpacity(Number(e.target.value))}
-            />
-          </label>
-        </div>
         <AnnotationCanvas
-          brushPaint
-          brushRadius={brushRadius}
+          cellposeControls
           planeId={plane.id}
           width={plane.width}
           height={plane.height}
           levels={plane.levels || 1}
-          mode={mode}
+          mode="draw"
           showMasks={showMasks}
           showOutlines={false}
-          fillOpacity={fillOpacity}
+          fillOpacity={0.35}
           cells={cells}
           selectedIds={selectedIds}
-          onSelect={(ids, additive) =>
-            setSelectedIds((prev) => (additive ? Array.from(new Set([...prev, ...ids])) : ids))
-          }
+          onSelect={(ids) => setSelectedIds(ids)}
           onLoopComplete={onLoopComplete}
+          onDeleteAt={onDeleteAt}
+          onMergeAt={onMergeAt}
           onBranchComplete={() => undefined}
         />
         <div className="zbar">

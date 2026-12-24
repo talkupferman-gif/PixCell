@@ -47,7 +47,7 @@ function SavedPlane({ review, endpoint }: { review: Review; endpoint: string }) 
   </div>;
 }
 
-export default function StackHistory({ stackId }: { stackId: string }) {
+export default function StackHistory({ stackId, compact }: { stackId: string; compact?: boolean }) {
   const base = "/api/stacks/" + encodeURIComponent(stackId) + "/versions";
   const [history, setHistory] = useState<History>();
   const [show, setShow] = useState(false);
@@ -109,12 +109,12 @@ export default function StackHistory({ stackId }: { stackId: string }) {
 
   if (isGuest()) return null;
   return <section aria-label="Stack history">
-    <button onClick={() => submit("")}>Save stack</button>
+    {!compact && <button onClick={() => submit("")}>Save stack</button>}
     <button disabled={!history?.undo} onClick={() => submit("/undo")}>Undo</button>
     <button disabled={!history?.redo} onClick={() => submit("/redo")}>Redo</button>
-    <button aria-expanded={show} onClick={() => { setShow(!show); setSelection(undefined); }}>Version history</button>
+    {!compact && <button aria-expanded={show} onClick={() => { setShow(!show); setSelection(undefined); }}>Version history</button>}
     <span role="status">{status}</span>
-    {show && <div>
+    {!compact && show && <div>
       {history?.versions.map(version => <button key={version.id} onClick={async () => {
         try { setSelection({version, review: await api<Review>(base + "/" + version.id)}); }
         catch (error) { setStatus(String(error)); }

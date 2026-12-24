@@ -17,10 +17,13 @@ type Props = {
   /** Left-drag paints a filled freehand mask, Cellpose-style. Right-drag pans. */
   brushPaint?: boolean;
   brushRadius?: number;
+  /** Cellpose GUI pointers: left-drag pans, right-click traces a 2 px outline. */
+  cellposeControls?: boolean;
   measuring?: boolean;
   rulerPoints?: {x: number; y: number}[];
   onMeasure?: (point: {x: number; y: number}) => void;
-  onDeleteAt?: (point: {x: number; y: number}, maskHit: boolean) => void;
+  onDeleteAt?: (point: {x: number; y: number}, maskHit: boolean, cellId?: string | null) => void;
+  onMergeAt?: (point: {x: number; y: number}, cellId: string | null) => void;
   onMaskArea?: (area: number) => void;
   planeId: string;
   /** Optional static image (Model-2 cell crop). When set, skips WSI pyramid tiles. */
@@ -370,6 +373,11 @@ export default function AnnotationCanvas(props: Props) {
       skipClick = false;
       const current = propsRef.current;
       down = {x:e.clientX, y:e.clientY};
+      if (current.cellposeControls) {
+        if (e.button === 0 && !e.ctrlKey && !e.altKey && !strokeRef.current)
+          lastDrag = { x: e.clientX, y: e.clientY };
+        return;
+      }
       if (current.brushPaint && !current.measuring && !current.readOnly && !e.ctrlKey &&
           (current.mode === "draw" || current.mode === "erase") &&
           e.button === 0) {
@@ -519,7 +527,32 @@ export default function AnnotationCanvas(props: Props) {
         lastDrag = { x: e.clientX, y: e.clientY };
     };
     const panMove = (e: MouseEvent) => {
-      if (lastDrag && (e.buttons & 1 || (propsRef.current.brushPaint && e.buttons & 2))) {
+      if (propsRef.current.cellposeControls && lastDrag && (e.buttons & 1) && !strokeRef.current) {
+        if (Math.hypot(e.clientX - down.x, e.clientY - down.y) >= 3) skipClick = true;
+        const delta = viewer.viewport.deltaPointsFromPixels(
+          new OpenSeadragon.Point(
+            lastDrag.x - e.clientX,
+            lastDrag.y - e.clientY,
+          ),
+        );
+        panAccum.x += delta.x;
+        panAccum.y += delta.y;
+        lastDrag = { x: e.clientX, y: e.clientY };
+        viewportBusy = true;
+        if (!panRaf) {
+          panRaf = requestAnimationFrame(() => {
+            panRaf = 0;
+            viewer.viewport.panBy(
+              new OpenSeadragon.Point(panAccum.x, panAccum.y),
+            );
+            panAccum.x = 0;
+            panAccum.y = 0;
+            constrainToWorkRegion(viewer, propsRef.current.region);
+          });
+        }
+        return;
+      }
+      if (lastDrag && (e.buttons & 1 || (propsRef.current.brushPaint && e.buttons & 2)) && !propsRef.current.cellposeControls) {
         if (Math.hypot(e.clientX - down.x, e.clientY - down.y) >= 3) skipClick = true;
         const delta = viewer.viewport.deltaPointsFromPixels(
           new OpenSeadragon.Point(
@@ -586,6 +619,23 @@ export default function AnnotationCanvas(props: Props) {
       e.preventDefault();
       if (propsRef.current.readOnly || propsRef.current.measuring || e.ctrlKey) return;
       if (propsRef.current.brushPaint) return;
+      if (propsRef.current.cellposeControls) {
+        if (propsRef.current.readOnly) return;
+        const point = imagePoint(e);
+        if (!point) return;
+        if (strokeRef.current && strokeRef.current.length >= 3) {
+          const pts = strokeRef.current.slice();
+          strokeRef.current = null;
+          propsRef.current.onLoopComplete(pts);
+        } else if (strokeRef.current) {
+          strokeRef.current = null;
+        } else {
+          strokeRef.current = [point];
+          strokeLength = 0;
+        }
+        paintOverlay();
+        return;
+      }
       if (propsRef.current.editorControls && ["draw","erase"].includes(propsRef.current.mode)) return;
       const p = imagePoint(e);
       if (!p) return;
@@ -645,6 +695,7 @@ export default function AnnotationCanvas(props: Props) {
           12 / viewer.viewport.viewportToImageZoom(zoom),
         );
         if (
+          !propsRef.current.cellposeControls &&
           !drawingDrag && strokeRef.current.length >= 8 &&
           dist(p, start) <= thresh &&
           strokeLength > 3 * thresh
@@ -684,6 +735,23 @@ export default function AnnotationCanvas(props: Props) {
         return;
       }
       const current = propsRef.current;
+      if (current.cellposeControls) {
+        if (Math.hypot(e.clientX - down.x, e.clientY - down.y) >= 3) return;
+        if (strokeRef.current) return;
+        const point = imagePoint(e);
+        if (!point) return;
+        const hit = hitTest(point);
+        if (e.ctrlKey) {
+          if (!current.readOnly) current.onDeleteAt?.(point, !!hit, hit);
+          return;
+        }
+        if (e.altKey) {
+          if (!current.readOnly) current.onMergeAt?.(point, hit);
+          return;
+        }
+        current.onSelect(hit ? [hit] : [], false);
+        return;
+      }
       if (current.editorControls) {
         if (Math.hypot(e.clientX-down.x,e.clientY-down.y) >= 3 || e.shiftKey) return;
         const p = imagePoint(e);
@@ -917,17 +985,32 @@ export default function AnnotationCanvas(props: Props) {
         });
         ctx.strokeStyle =
           propsRef.current.mode === "erase" ? "#ef6b6b" : "#5eb1ff";
-        const radius = propsRef.current.brushPaint
-          ? propsRef.current.brushRadius || 6
-          : 1;
+        const radius = propsRef.current.cellposeControls
+          ? 1
+          : propsRef.current.brushPaint
+            ? propsRef.current.brushRadius || 6
+            : 1;
         const a = imgToPixel({ x: 0, y: 0 });
-        const b = imgToPixel({ x: radius, y: 0 });
+        const b = imgToPixel({ x: propsRef.current.cellposeControls ? 2 : radius, y: 0 });
         ctx.lineCap = "round";
         ctx.lineJoin = "round";
-        ctx.lineWidth = propsRef.current.brushPaint
-          ? Math.max(2, Math.hypot(b.x - a.x, b.y - a.y) * 2)
-          : 2;
+        ctx.strokeStyle = propsRef.current.cellposeControls
+          ? "#ff3b3b"
+          : propsRef.current.mode === "erase" ? "#ef6b6b" : "#5eb1ff";
+        ctx.lineWidth = propsRef.current.cellposeControls
+          ? Math.max(1, Math.hypot(b.x - a.x, b.y - a.y))
+          : propsRef.current.brushPaint
+            ? Math.max(2, Math.hypot(b.x - a.x, b.y - a.y) * 2)
+            : 2;
         ctx.stroke();
+        if (propsRef.current.cellposeControls && stroke[0]) {
+          const startPx = imgToPixel(stroke[0]);
+          ctx.beginPath();
+          ctx.arc(startPx.x, startPx.y, 5, 0, Math.PI * 2);
+          ctx.strokeStyle = "#ff3b3b";
+          ctx.lineWidth = 2;
+          ctx.stroke();
+        }
       }
       const branch = branchRef.current;
       if (branch && branch.length) {

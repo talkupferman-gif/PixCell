@@ -152,12 +152,14 @@ def render(db, stack_id, op_id, user_id, variant):
             )
             mask[top - y : bottom - y, left - x : right - x] |= patch
     if variant == "proposed":
-        from .masks import closed_loop_mask, branch_trace_mask
+        from .masks import closed_loop_mask, branch_trace_mask, brush_stroke_mask
 
         if op.op_type in {"add_to_cell", "erase"}:
-            patch = closed_loop_mask(
-                [tuple(p) for p in payload["points"]], x, y, width, height
-            )
+            points = [tuple(p) for p in payload["points"]]
+            if payload.get("radius") is not None:
+                patch = brush_stroke_mask(points, float(payload["radius"]), x, y, width, height)
+            else:
+                patch = closed_loop_mask(points, x, y, width, height)
             mask = (mask & ~patch) if op.op_type == "erase" else (mask | patch)
         elif op.op_type == "branch_trace":
             mask |= branch_trace_mask(

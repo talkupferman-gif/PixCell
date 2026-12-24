@@ -1,13 +1,28 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { api, getToken } from "../lib/api";
+import { api } from "../lib/api";
 
-type StackSummary = { id: string; name: string; plane_count: number };
+type StackSummary = {
+  id: string;
+  name: string;
+  plane_count: number;
+  pixel_size_x_um?: number;
+  pixel_size_y_um?: number;
+};
 type ProjectView = {
   id: string;
   name: string;
   workflow?: string;
   stacks: StackSummary[];
+  can_manage_stacks?: boolean;
+  can_delete_project?: boolean;
+};
+type StackDetail = {
+  id: string;
+  name: string;
+  pixel_size_x_um: number;
+  pixel_size_y_um: number;
+  planes: { id: string; z_um: number | null; width: number; height: number; missing: boolean }[];
 };
 type MethodCard = {
   id: string;
@@ -15,49 +30,34 @@ type MethodCard = {
   requires_checkpoint: boolean;
   output: string;
 };
-type CellRow = {
-  cell_id: string;
-  mask_voxels: number;
-  measurement_status: string | null;
-  process_length_um: string | null;
-  branch_points: string | null;
-};
 type RunState = {
   status: { status: string; error?: string; cells?: number; dataset_type?: string; method?: string };
-  cells: CellRow[];
-  stack?: StackSummary;
+  cells: { cell_id: string }[];
   note?: string;
 };
-
-async function fetchPng(url: string): Promise<string> {
-  const token = getToken();
-  const res = await fetch(url, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
-  if (!res.ok) throw new Error(await res.text());
-  return URL.createObjectURL(await res.blob());
-}
 
 export default function InstanceWorkflowPage() {
   const { projectId } = useParams();
   const [project, setProject] = useState<ProjectView | null>(null);
   const [methods, setMethods] = useState<MethodCard[]>([]);
   const [stackId, setStackId] = useState("");
-  const [plane, setPlane] = useState(0);
+  const [stack, setStack] = useState<StackDetail | null>(null);
   const [method, setMethod] = useState("dapi_seeded_zlink");
   const [allowReal, setAllowReal] = useState(false);
   const [reviewer, setReviewer] = useState("");
   const [evidence, setEvidence] = useState("");
   const [run, setRun] = useState<RunState | null>(null);
-  const [plainUrl, setPlainUrl] = useState("");
-  const [overlayUrl, setOverlayUrl] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
-  const stacks: StackSummary[] = project?.stacks || [];
+  const stacks = project?.stacks || [];
   const selected = useMemo(
-    () => stacks.find((stack) => stack.id === stackId) || stacks[0],
+    () => stacks.find((item) => item.id === stackId) || stacks[0],
     [stacks, stackId],
   );
   const selectedMethod = methods.find((item) => item.id === method);
+  const presentPlanes = stack?.planes.filter((plane) => !plane.missing) || [];
+  const zValues = presentPlanes.map((plane) => plane.z_um).filter((value): value is number => value != null);
 
   async function refreshProject() {
     const next = await api<ProjectView>(`/api/projects/${projectId}`);
@@ -78,9 +78,17 @@ export default function InstanceWorkflowPage() {
   }, [projectId]);
 
   useEffect(() => {
-    if (!selected) return;
-    setPlane(0);
+    if (!selected) {
+      setStack(null);
+      setRun(null);
+      return;
+    }
+    setStack(null);
+    setRun(null);
     refreshRun(selected.id).catch((err: Error) => setError(err.message));
+    api<StackDetail>(`/api/stacks/${selected.id}`)
+      .then(setStack)
+      .catch((err: Error) => setError(err.message));
   }, [selected?.id]);
 
   useEffect(() => {
@@ -90,32 +98,6 @@ export default function InstanceWorkflowPage() {
     }, 1500);
     return () => window.clearInterval(timer);
   }, [run?.status.status, selected?.id]);
-
-  useEffect(() => {
-    if (!selected || !projectId) return;
-    let cancelled = false;
-    let plain = "";
-    let overlay = "";
-    const base = `/api/projects/${projectId}/stacks/${selected.id}/instance-overlay?plane_index=${plane}`;
-    Promise.all([fetchPng(`${base}&proposals=false`), fetchPng(`${base}&proposals=true`)])
-      .then(([nextPlain, nextOverlay]) => {
-        if (cancelled) {
-          URL.revokeObjectURL(nextPlain);
-          URL.revokeObjectURL(nextOverlay);
-          return;
-        }
-        plain = nextPlain;
-        overlay = nextOverlay;
-        setPlainUrl(nextPlain);
-        setOverlayUrl(nextOverlay);
-      })
-      .catch((err: Error) => setError(err.message));
-    return () => {
-      cancelled = true;
-      if (plain) URL.revokeObjectURL(plain);
-      if (overlay) URL.revokeObjectURL(overlay);
-    };
-  }, [projectId, selected?.id, plane, run?.status.status]);
 
   async function startRun() {
     if (!selected) return;
@@ -151,14 +133,47 @@ export default function InstanceWorkflowPage() {
 
   return (
     <main className="flow-page instance-workflow">
-      <Link to={`/projects/${projectId}`}>← {project.name}</Link>
-      <h1>Instance-mask workflow</h1>
+      <Link to="/">← Projects</Link>
+      <h1>{project.name}</h1>
       <p className="help">
-        This page previews full-morphology proposal masks on converted LIF stacks. The two-model
-        boxes and crops workflow stays the default for SVS projects and cannot produce these
-        instance masks.
+        Choose a converted stack, run a proposal model, then open the stack to inspect planes and
+        draw training masks. Not every nucleus is a marked cell. Proposal masks are not accepted labels.
       </p>
       {error && <div role="alert">{error}</div>}
+
+      <section className="card instance-controls">
+        <label>
+          Stack
+          <select value={selected?.id || ""} onChange={(e) => setStackId(e.target.value)}>
+            {stacks.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name} · {item.plane_count} planes
+              </option>
+            ))}
+          </select>
+        </label>
+      </section>
+
+      {selected && (
+        <section className="card instance-meta">
+          <h2>{selected.name}</h2>
+          <p>
+            {selected.plane_count} planes
+            {stack ? ` · ${stack.pixel_size_x_um} × ${stack.pixel_size_y_um} µm/px` : ""}
+            {presentPlanes[0] ? ` · ${presentPlanes[0].width} × ${presentPlanes[0].height} px` : ""}
+            {zValues.length ? ` · z ${Math.min(...zValues)}–${Math.max(...zValues)} µm` : ""}
+          </p>
+          <p className="help">
+            Run status: {run?.status.status || "idle"}
+            {run?.status.cells != null ? ` · ${run.status.cells} proposal cells` : ""}
+            {run?.status.method ? ` · ${run.status.method}` : ""}
+          </p>
+          {run?.status.error && <p role="alert">{run.status.error}</p>}
+          <Link className="primary button-link" to={`/projects/${projectId}/stacks/${selected.id}`}>
+            Open stack
+          </Link>
+        </section>
+      )}
 
       <section className="workflow-choices instance-methods">
         {methods.map((item) => (
@@ -175,20 +190,10 @@ export default function InstanceWorkflowPage() {
       </section>
 
       <section className="card instance-controls">
-        <label>
-          Converted stack
-          <select value={selected?.id || ""} onChange={(e) => setStackId(e.target.value)}>
-            {stacks.map((stack) => (
-              <option key={stack.id} value={stack.id}>
-                {stack.name} · {stack.plane_count} planes
-              </option>
-            ))}
-          </select>
-        </label>
         {selectedMethod?.requires_checkpoint && (
           <p className="help">
-            Volume reconstruction needs a matching checkpoint. Use DAPI-seeded z-link to preview
-            proposal masks on these LIF stacks now.
+            Volume reconstruction needs a matching checkpoint. Use DAPI-seeded z-link only as a
+            proposal baseline.
           </p>
         )}
         <label>
@@ -213,78 +218,9 @@ export default function InstanceWorkflowPage() {
           disabled={busy || !selected || Boolean(selectedMethod?.requires_checkpoint)}
           onClick={() => void startRun()}
         >
-          {busy || run?.status.status === "running" ? "Running proposals…" : "Run instance workflow"}
+          {busy || run?.status.status === "running" ? "Running proposals…" : "Run selected model"}
         </button>
-        <p className="help">
-          Status: {run?.status.status || "idle"}
-          {run?.status.cells != null ? ` · ${run.status.cells} proposal cells` : ""}
-          {run?.status.dataset_type ? ` · ${run.status.dataset_type}` : ""}
-        </p>
-        {run?.status.error && <p role="alert">{run.status.error}</p>}
       </section>
-
-      {selected && (
-        <section className="instance-preview">
-          <div className="instance-compare">
-            <figure>
-              <figcaption>Converted LIF plane</figcaption>
-              {plainUrl ? (
-                <img src={plainUrl} alt={`${selected.name} converted plane ${plane + 1}`} />
-              ) : (
-                <p>Loading converted plane…</p>
-              )}
-            </figure>
-            <figure>
-              <figcaption>Proposal instance overlay</figcaption>
-              {overlayUrl ? (
-                <img src={overlayUrl} alt={`${selected.name} proposal overlay ${plane + 1}`} />
-              ) : (
-                <p>Loading overlay…</p>
-              )}
-            </figure>
-            <label>
-              Plane {plane + 1} / {selected.plane_count}
-              <input
-                type="range"
-                min={0}
-                max={Math.max(0, selected.plane_count - 1)}
-                value={plane}
-                onChange={(e) => setPlane(Number(e.target.value))}
-              />
-            </label>
-          </div>
-          <div className="card">
-            <h2>Proposal cells</h2>
-            <p className="help">{run?.note || "No accepted labels are written by this workflow."}</p>
-            {!run?.cells.length ? (
-              <p>No proposal cells yet. Run the workflow to fill this table.</p>
-            ) : (
-              <table className="instance-table">
-                <thead>
-                  <tr>
-                    <th>Cell</th>
-                    <th>Voxels</th>
-                    <th>Length µm</th>
-                    <th>Branches</th>
-                    <th>Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {run.cells.map((cell) => (
-                    <tr key={cell.cell_id}>
-                      <td>{cell.cell_id}</td>
-                      <td>{cell.mask_voxels}</td>
-                      <td>{cell.process_length_um || "—"}</td>
-                      <td>{cell.branch_points || "—"}</td>
-                      <td>{cell.measurement_status || "unreviewed"}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            )}
-          </div>
-        </section>
-      )}
     </main>
   );
 }

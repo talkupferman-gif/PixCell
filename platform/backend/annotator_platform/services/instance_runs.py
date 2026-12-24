@@ -226,6 +226,65 @@ def list_cells(folder: Path) -> dict:
     }
 
 
+def plane_proposals(folder: Path, plane_index: int) -> list[dict]:
+    status = read_status(folder)
+    if status.get("status") != "complete":
+        return []
+    _report, labels, shape = _load_cells(folder)
+    if not 0 <= plane_index < shape[0]:
+        raise HTTPException(400, "plane_index is outside the stack")
+    cells = []
+    for cell in labels.cells:
+        origin = [int(v) for v in cell.attrs["bbox_zyx"]]
+        z0, y0, x0 = origin
+        mask = np.asarray(cell["mask"])
+        local_z = plane_index - z0
+        if local_z < 0 or local_z >= mask.shape[0]:
+            continue
+        plane_mask = np.asarray(mask[local_z], bool)
+        if not plane_mask.any():
+            continue
+        ys, xs = np.where(plane_mask)
+        cells.append(
+            {
+                "cell_id": str(cell.attrs["cell_id"]),
+                "x": int(x0 + xs.min()),
+                "y": int(y0 + ys.min()),
+                "width": int(xs.max() - xs.min() + 1),
+                "height": int(ys.max() - ys.min() + 1),
+                "origin": "proposal",
+                "review_status": "unreviewed",
+            }
+        )
+    return cells
+
+
+def proposal_mask_png(folder: Path, plane_index: int, cell_id: str) -> bytes:
+    _report, labels, shape = _load_cells(folder)
+    if not 0 <= plane_index < shape[0]:
+        raise HTTPException(400, "plane_index is outside the stack")
+    for cell in labels.cells:
+        if str(cell.attrs["cell_id"]) != cell_id:
+            continue
+        origin = [int(v) for v in cell.attrs["bbox_zyx"]]
+        z0, y0, x0 = origin
+        mask = np.asarray(cell["mask"])
+        local_z = plane_index - z0
+        if local_z < 0 or local_z >= mask.shape[0]:
+            break
+        plane_mask = np.asarray(mask[local_z], bool)
+        if not plane_mask.any():
+            break
+        ys, xs = np.where(plane_mask)
+        crop = plane_mask[ys.min() : ys.max() + 1, xs.min() : xs.max() + 1]
+        image = np.zeros((*crop.shape, 4), np.uint8)
+        image[crop] = (255, 255, 255, 255)
+        buf = BytesIO()
+        Image.fromarray(image, mode="RGBA").save(buf, format="PNG")
+        return buf.getvalue()
+    raise HTTPException(404, "Proposal cell is not on this plane")
+
+
 def overlay_png(
     folder: Path,
     plane_path: Path,

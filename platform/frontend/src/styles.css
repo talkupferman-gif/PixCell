@@ -78,6 +78,21 @@ a {
   background: var(--bg);
 }
 
+.app-shell:has([aria-label="Stack history"]) {
+  grid-template-rows: auto auto 1fr;
+}
+
+.shell-main {
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  overflow: auto;
+}
+
+.shell-main:has(.workspace) {
+  overflow: hidden;
+}
+
 .topbar {
   display: flex;
   align-items: center;
@@ -117,6 +132,10 @@ a {
   grid-template-columns: 260px 1fr 280px;
   height: 100%;
   min-height: 0;
+}
+
+.workspace.instance-workspace {
+  grid-template-columns: 260px minmax(0, 1fr);
 }
 
 .panel {
@@ -809,24 +828,18 @@ a {
 .flow-page,.tiles-page {width:100%;max-width:min(100%,72rem);margin-inline:auto;padding:clamp(16px,3vw,40px);display:grid;align-content:start;gap:18px;box-sizing:border-box}
 .flow-page h1,.tiles-page h1 {font-size:clamp(28px,3vw,32px);font-weight:600;line-height:1.2;margin:8px 0;overflow-wrap:anywhere}
 .instance-controls {display:grid;gap:0.75rem;max-width:760px}
+.instance-meta {display:grid;gap:0.6rem;max-width:760px}
+.button-link {display:inline-block;width:max-content;padding:0.45rem 0.8rem;border-radius:8px;text-decoration:none;background:var(--accent);color:#10202a}
 .instance-controls label,.instance-check {display:grid;gap:0.35rem}
 .instance-check {grid-template-columns:auto 1fr;align-items:center}
-.instance-preview {display:grid;grid-template-columns:minmax(0,1.2fr) minmax(280px,0.8fr);gap:16px;margin-top:1rem}
 .instance-methods {margin-top:0.5rem}
 .instance-methods button {display:grid;align-content:start;gap:10px;padding:24px;background:var(--panel);border:1px solid var(--border);border-radius:10px;text-align:left;color:inherit;cursor:pointer}
 .instance-methods button.selected {border-color:var(--accent)}
 .instance-methods strong {font-size:21px;font-weight:600}
 .instance-methods span {color:var(--muted)}
-.instance-compare {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
-.instance-compare figure {margin:0;display:grid;gap:0.4rem}
-.instance-compare figcaption {font-weight:600}
-.instance-compare img {width:100%;background:#111;border:1px solid var(--border);border-radius:8px}
-.instance-compare label {grid-column:1 / -1;display:grid;gap:0.35rem}
-.instance-viewer {display:grid;gap:0.75rem}
-.instance-viewer img {width:100%;background:#111;border:1px solid var(--border);border-radius:8px}
-.instance-table {width:100%;border-collapse:collapse}
-.instance-table th,.instance-table td {text-align:left;padding:0.4rem 0.3rem;border-bottom:1px solid var(--border)}
-@media(max-width:900px){.instance-preview,.instance-compare{grid-template-columns:1fr}}
+@media (max-width: 900px) {
+  .workspace.instance-workspace { grid-template-columns: 1fr; grid-template-rows: auto minmax(50vh, 1fr); }
+}
 .workflow-choices {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
 .workflow-choices a {display:grid;align-content:start;gap:10px;padding:24px;background:var(--panel);border:1px solid var(--border);border-radius:10px;text-decoration:none}
 .workflow-choices a:hover {border-color:var(--accent)}

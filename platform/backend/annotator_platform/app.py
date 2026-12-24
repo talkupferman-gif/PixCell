@@ -93,6 +93,7 @@ def create_app() -> FastAPI:
             "/help",
             "/projects/{project_id}",
             "/projects/{project_id}/instances",
+            "/projects/{project_id}/stacks/{stack_id}",
             "/projects/{project_id}/jobs",
             "/projects/{project_id}/morphology",
             "/projects/{project_id}/train",

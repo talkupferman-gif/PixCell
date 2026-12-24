@@ -14,7 +14,12 @@ const BoxTilesPage = lazy(() => import("./pages/BoxTilesPage"));
 const MorphologyPage = lazy(() => import("./pages/MorphologyPage"));
 const TrainPage = lazy(() => import("./pages/TrainPage"));
 const ModelsPage = lazy(() => import("./pages/ModelsPage"));
-const InstanceWorkflowPage = lazy(() => import("./pages/InstanceWorkflowPage"));
+const InstanceStackPage = lazy(() => import("./pages/InstanceStackPage"));
+
+function InstanceRedirect() {
+  const { projectId } = useParams();
+  return <Navigate to={`/projects/${projectId}`} replace />;
+}
 
 function CascadeRoute() {
   const { stackId } = useParams();
@@ -54,7 +59,7 @@ function Shell({ children }: { children: React.ReactNode }) {
         )}
       </header>
       {showStackHistory && stackId && <StackHistory key={stackId} stackId={stackId} />}
-      {children}
+      <div className="shell-main">{children}</div>
     </div>
   );
 }
@@ -104,7 +109,15 @@ export default function App() {
           path="/projects/:projectId/instances"
           element={
             <Private>
-              <InstanceWorkflowPage />
+              <InstanceRedirect />
+            </Private>
+          }
+        />
+        <Route
+          path="/projects/:projectId/stacks/:stackId"
+          element={
+            <Private>
+              <InstanceStackPage />
             </Private>
           }
         />

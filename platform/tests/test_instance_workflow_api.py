@@ -82,3 +82,36 @@ def test_instance_run_writes_proposal_overlay(lif_env):
     )
     assert plain.status_code == 200
     assert plain.content != overlay.content
+    proposals = client.get(
+        f"/api/projects/{project['id']}/stacks/{stack_id}/instance-proposals?plane_index=0",
+        headers=headers,
+    )
+    assert proposals.status_code == 200, proposals.text
+    cells = proposals.json()["cells"]
+    assert cells
+    assert proposals.json()["accepted"] is False
+    mask = client.get(
+        f"/api/projects/{project['id']}/stacks/{stack_id}/instance-proposal-mask"
+        f"?plane_index=0&cell_id={cells[0]['cell_id']}",
+        headers=headers,
+    )
+    assert mask.status_code == 200
+    assert mask.headers["content-type"].startswith("image/png")
+    stack = client.get(f"/api/stacks/{stack_id}", headers=headers).json()
+    drawn = client.post(
+        f"/api/stacks/{stack_id}/ops",
+        headers=headers,
+        json={
+            "client_op_id": "brush-1",
+            "base_revision": stack["revision"],
+            "op_type": "draw_new",
+            "payload": {
+                "plane_id": stack["planes"][0]["id"],
+                "points": [[20, 20], [28, 24], [34, 30]],
+                "radius": 4,
+                "grade": 0,
+            },
+        },
+    )
+    assert drawn.status_code == 200, drawn.text
+    assert drawn.json()["status"] == "applied"

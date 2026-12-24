@@ -14,6 +14,9 @@ export type ToolMode =
 
 type Props = {
   editorControls?: boolean;
+  /** Left-drag paints a filled freehand mask, Cellpose-style. Right-drag pans. */
+  brushPaint?: boolean;
+  brushRadius?: number;
   measuring?: boolean;
   rulerPoints?: {x: number; y: number}[];
   onMeasure?: (point: {x: number; y: number}) => void;
@@ -367,6 +370,17 @@ export default function AnnotationCanvas(props: Props) {
       skipClick = false;
       const current = propsRef.current;
       down = {x:e.clientX, y:e.clientY};
+      if (current.brushPaint && !current.measuring && !current.readOnly && !e.ctrlKey &&
+          (current.mode === "draw" || current.mode === "erase") &&
+          e.button === 0) {
+        const point = imagePoint(e);
+        if (point) {
+          drawingDrag = true;
+          strokeRef.current = [point];
+          strokeLength = 0;
+        }
+        return;
+      }
       if (current.editorControls && !current.measuring && !current.readOnly && !e.ctrlKey &&
           (current.mode === "draw" || current.mode === "erase") &&
           (e.button === 2 || (e.button === 0 && e.shiftKey))) {
@@ -497,11 +511,15 @@ export default function AnnotationCanvas(props: Props) {
           }
         }
       }
+      if (current.brushPaint && e.button === 2) {
+        lastDrag = { x: e.clientX, y: e.clientY };
+        return;
+      }
       if (e.button === 0 && !strokeRef.current && !branchRef.current)
         lastDrag = { x: e.clientX, y: e.clientY };
     };
     const panMove = (e: MouseEvent) => {
-      if (lastDrag && e.buttons & 1) {
+      if (lastDrag && (e.buttons & 1 || (propsRef.current.brushPaint && e.buttons & 2))) {
         if (Math.hypot(e.clientX - down.x, e.clientY - down.y) >= 3) skipClick = true;
         const delta = viewer.viewport.deltaPointsFromPixels(
           new OpenSeadragon.Point(
@@ -567,6 +585,7 @@ export default function AnnotationCanvas(props: Props) {
     const onContext = (e: MouseEvent) => {
       e.preventDefault();
       if (propsRef.current.readOnly || propsRef.current.measuring || e.ctrlKey) return;
+      if (propsRef.current.brushPaint) return;
       if (propsRef.current.editorControls && ["draw","erase"].includes(propsRef.current.mode)) return;
       const p = imagePoint(e);
       if (!p) return;
@@ -645,7 +664,8 @@ export default function AnnotationCanvas(props: Props) {
         drawingDrag = false;
         const points = strokeRef.current;
         strokeRef.current = null;
-        if (points && points.length >= 3) propsRef.current.onLoopComplete(points);
+        const minPoints = propsRef.current.brushPaint ? 1 : 3;
+        if (points && points.length >= minPoints) propsRef.current.onLoopComplete(points);
         paintOverlay();
       }
       if (branchRef.current && branchRef.current.length >= 2) {
@@ -897,7 +917,16 @@ export default function AnnotationCanvas(props: Props) {
         });
         ctx.strokeStyle =
           propsRef.current.mode === "erase" ? "#ef6b6b" : "#5eb1ff";
-        ctx.lineWidth = 2;
+        const radius = propsRef.current.brushPaint
+          ? propsRef.current.brushRadius || 6
+          : 1;
+        const a = imgToPixel({ x: 0, y: 0 });
+        const b = imgToPixel({ x: radius, y: 0 });
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        ctx.lineWidth = propsRef.current.brushPaint
+          ? Math.max(2, Math.hypot(b.x - a.x, b.y - a.y) * 2)
+          : 2;
         ctx.stroke();
       }
       const branch = branchRef.current;

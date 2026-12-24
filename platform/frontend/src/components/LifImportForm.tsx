@@ -76,7 +76,7 @@ export default function LifImportForm({
         setName("");
         setLifPath("");
         await onDone();
-        navigate(`/projects/${created.id}/instances`);
+        navigate(`/projects/${created.id}`);
         return;
       }
       if (!projectId) throw new Error("Project is required");

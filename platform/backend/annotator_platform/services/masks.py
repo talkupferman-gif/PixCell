@@ -50,6 +50,28 @@ def load_mask_png(path: Path) -> np.ndarray:
     return arr > 0
 
 
+def brush_stroke_mask(
+    points: list[tuple[float, float]],
+    radius: float,
+    origin_x: int,
+    origin_y: int,
+    width: int,
+    height: int,
+) -> np.ndarray:
+    """Rasterize a constant-radius brush stroke, Cellpose-style."""
+    if not points:
+        raise ValueError("Need at least 1 brush point")
+    radius = max(0.5, float(radius))
+    img = Image.new("L", (width, height), 0)
+    draw = ImageDraw.Draw(img)
+    local = [(p[0] - origin_x, p[1] - origin_y) for p in points]
+    if len(local) >= 2:
+        draw.line(local, fill=255, width=max(1, int(round(radius * 2))))
+    for x, y in local:
+        draw.ellipse([x - radius, y - radius, x + radius, y + radius], fill=255)
+    return np.array(img) > 0
+
+
 def branch_trace_mask(
     centerline: list[tuple[float, float]],
     radii: list[float],

@@ -21,6 +21,7 @@ from annotator_platform.services.colors import color_for_stable_id
 from annotator_platform.services.masks import (
     bbox_from_points,
     branch_trace_mask,
+    brush_stroke_mask,
     closed_loop_mask,
     load_mask_png,
     mask_storage_path,
@@ -257,11 +258,19 @@ def _points(payload: dict[str, Any]) -> list[tuple[float, float]]:
     return [(float(p[0]), float(p[1])) for p in payload["points"]]
 
 
+def _stroke_mask(payload: dict[str, Any]) -> tuple[np.ndarray, int, int, int, int]:
+    points = _points(payload)
+    radius = payload.get("radius")
+    pad = int(max(1, float(radius) + 1)) if radius is not None else 1
+    x, y, w, h = bbox_from_points(points, pad=pad)
+    if radius is None:
+        return closed_loop_mask(points, x, y, w, h), x, y, w, h
+    return brush_stroke_mask(points, float(radius), x, y, w, h), x, y, w, h
+
+
 def _op_draw_new(db: Session, stack_id: str, payload: dict[str, Any]) -> dict[str, Any]:
     plane_id = payload["plane_id"]
-    points = _points(payload)
-    x, y, w, h = bbox_from_points(points)
-    mask = closed_loop_mask(points, x, y, w, h)
+    mask, x, y, w, h = _stroke_mask(payload)
     stable_id = payload.get("stable_id") or f"cell-{uuid.uuid4().hex[:10]}"
     cell = Cell(
         stack_id=stack_id,
@@ -294,9 +303,7 @@ def _op_add_to_cell(
 ) -> dict[str, Any]:
     cell = _require_cell(db, stack_id, payload["cell_id"])
     plane_id = payload["plane_id"]
-    points = _points(payload)
-    x, y, w, h = bbox_from_points(points)
-    new_mask = closed_loop_mask(points, x, y, w, h)
+    new_mask, x, y, w, h = _stroke_mask(payload)
     existing = db.scalar(
         select(CellPlaneMask).where(
             CellPlaneMask.cell_id == cell.id, CellPlaneMask.plane_id == plane_id
@@ -353,9 +360,7 @@ def Path_wait(p: str):
 
 def _op_erase(db: Session, stack_id: str, payload: dict[str, Any]) -> dict[str, Any]:
     plane_id = payload["plane_id"]
-    points = _points(payload)
-    x, y, w, h = bbox_from_points(points)
-    erase = closed_loop_mask(points, x, y, w, h)
+    erase, x, y, w, h = _stroke_mask(payload)
     cell_ids = payload.get("cell_ids") or []
     q = select(CellPlaneMask).where(CellPlaneMask.plane_id == plane_id)
     if cell_ids:

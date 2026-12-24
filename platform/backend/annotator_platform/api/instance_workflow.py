@@ -16,6 +16,8 @@ from annotator_platform.services.instance_runs import (
     find_stack_manifest,
     list_cells,
     overlay_png,
+    plane_proposals,
+    proposal_mask_png,
     read_status,
     run_dir,
     start_run,
@@ -143,4 +145,38 @@ def instance_overlay(
         plane_index,
         show_proposals=proposals,
     )
+    return Response(content=png, media_type="image/png")
+
+
+@router.get("/projects/{project_id}/stacks/{stack_id}/instance-proposals")
+def instance_proposals(
+    project_id: str,
+    stack_id: str,
+    plane_index: int = 0,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    project = _member_project(db, project_id, user)
+    stack, planes = _stack(db, project, stack_id)
+    if not planes or plane_index < 0 or plane_index >= len(planes):
+        raise HTTPException(400, "plane_index is outside the stack")
+    return {
+        "plane_index": plane_index,
+        "accepted": False,
+        "cells": plane_proposals(run_dir(project.id, stack.id), plane_index),
+    }
+
+
+@router.get("/projects/{project_id}/stacks/{stack_id}/instance-proposal-mask")
+def instance_proposal_mask(
+    project_id: str,
+    stack_id: str,
+    cell_id: str,
+    plane_index: int = 0,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    project = _member_project(db, project_id, user)
+    stack, _planes = _stack(db, project, stack_id)
+    png = proposal_mask_png(run_dir(project.id, stack.id), plane_index, cell_id)
     return Response(content=png, media_type="image/png")

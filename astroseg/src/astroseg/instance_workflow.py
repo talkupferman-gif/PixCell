@@ -31,8 +31,8 @@ METHODS = {
     "dapi_seeded_zlink": {
         "id": "dapi_seeded_zlink",
         "summary": (
-            "Per-plane DAPI-seeded marker watershed, then greedy z-link by IoU. "
-            "Produces non-overlapping 3D instance proposals."
+            "Per-plane marker watershed using DAPI as a cue, then greedy z-link by IoU. "
+            "A nucleus is not automatically a marked cell. Proposals stay unreviewed."
         ),
         "requires_checkpoint": False,
         "output": "proposal instance masks and morphology",

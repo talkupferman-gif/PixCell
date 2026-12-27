@@ -84,7 +84,7 @@ export default function BoxTilesPage() {
     const res = await api<{ tiles: Tile[]; guidance: string }>(
       `/api/stacks/${stackId}/planes/${nextPlane}/detection-tiles?summary=true&tile_size=${tileSize}&overlap=${overlap}`,
     );
-    setTiles(res.tiles);
+    setTiles([...res.tiles].sort((a, b) => a.row - b.row || a.col - b.col));
     setGuidance(res.guidance || "");
     const params: Record<string, string> = { plane: nextPlane };
     if (activeId) params.tileId = activeId;
@@ -100,6 +100,8 @@ export default function BoxTilesPage() {
     setProposals([]);
     setNeighbors([]);
     setReviewing(null);
+    setStatus("");
+    setError("");
     if (!activeId) {
       setTile(null);
       setBoxes([]);
@@ -113,15 +115,22 @@ export default function BoxTilesPage() {
       next.set("tileId", activeId);
       return next;
     });
+    let cancelled = false;
     api<Tile>(`/api/detection-tiles/${activeId}`)
       .then((t) => {
+        if (cancelled) return;
         setTile(t);
         setBoxes(t.boxes.filter((b) => !b.deleted));
         setSelected("");
         setEditBox("");
         setTool("select");
       })
-      .catch((e) => setError(String(e.message || e)));
+      .catch((e) => {
+        if (!cancelled) setError(String(e.message || e));
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [activeId]);
 
   const plane = useMemo(
@@ -171,6 +180,15 @@ export default function BoxTilesPage() {
 
   const completeCount = tiles.filter((t) => t.complete).length;
   const startedCount = tiles.filter((t) => !t.complete && (t.boxes?.length ?? t.box_count ?? 0) > 0).length;
+  const orderedTiles = useMemo(
+    () => [...tiles].sort((a, b) => a.row - b.row || a.col - b.col),
+    [tiles],
+  );
+  const tileIndex = orderedTiles.findIndex((t) => t.id === (tile?.id || activeId));
+  const prevTile = tileIndex > 0 ? orderedTiles[tileIndex - 1] : null;
+  const nextTile = tileIndex >= 0 && tileIndex < orderedTiles.length - 1 ? orderedTiles[tileIndex + 1] : null;
+  const tileReady = !!tile && tile.id === activeId;
+  const navLocked = busy || !tileReady;
 
   // Saved boxes of the overlapping neighbour tiles, and stack runs (to name model boxes).
   useEffect(() => {
@@ -416,9 +434,24 @@ export default function BoxTilesPage() {
             ← All tiles
           </button>
           <Link to={`/projects/${stack.project_id}`}>Project</Link>
+          <button
+            type="button"
+            disabled={navLocked || !prevTile}
+            onClick={() => prevTile && setActiveId(prevTile.id)}
+          >
+            Previous
+          </button>
           <span>
             Tile {tile.col},{tile.row}
+            {tileIndex >= 0 ? ` · ${tileIndex + 1}/${orderedTiles.length}` : ""}
           </span>
+          <button
+            type="button"
+            disabled={navLocked || !nextTile}
+            onClick={() => nextTile && setActiveId(nextTile.id)}
+          >
+            Next
+          </button>
           <span className="muted">{boxes.length} boxes</span>
           {!tile.complete ? (
             <button className="primary guest-hidden" disabled={busy} onClick={markComplete}>

@@ -1,11 +1,20 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import DatasetWizard from "../components/DatasetWizard";
+import { JobStatusPanel, type JobMonitor } from "../components/JobStatusPanel";
 import { api } from "../lib/api";
+
+type JobRow = JobMonitor & {
+  kind: string;
+  detector_family?: string | null;
+  output_path?: string | null;
+  error_message?: string | null;
+  scheduler_id?: string | null;
+};
 
 export default function JobsPage() {
   const { projectId } = useParams();
-  const [jobs, setJobs] = useState<any[]>([]);
+  const [jobs, setJobs] = useState<JobRow[]>([]);
   const [models, setModels] = useState<any[]>([]);
   const [snapshots, setSnapshots] = useState<any[]>([]);
   const [snapshotId, setSnapshotId] = useState("");
@@ -19,7 +28,7 @@ export default function JobsPage() {
 
   const volumeModels = models.filter(m=>m.checkpoint_format==="astroseg-volume-v1" && !["bbbc-yolov5","yolo11","rtdetr","rfdetr-small"].includes(m.architecture));
   async function refresh() {
-    setJobs(await api(`/api/projects/${projectId}/jobs`));
+    setJobs(await api<JobRow[]>(`/api/projects/${projectId}/jobs`));
     setModels(await api(`/api/projects/${projectId}/models`));
     const snaps = await api(`/api/projects/${projectId}/snapshots`);
     setSnapshots(snaps);
@@ -88,19 +97,28 @@ export default function JobsPage() {
 
       <section className="card">
         <h3>Jobs</h3>
-        <ul>
+        <ul style={{ listStyle: "none", padding: 0, margin: 0 }}>
           {jobs.map((j) => (
-            <li key={j.id}>
-              {j.kind} {j.detector_family} · <strong>{j.status}</strong> · {j.scheduler_id || "—"} · {j.error_message || ""} · {j.output_path || ""}
-              {j.kind==='dataset'&&j.status==='completed'&&<button onClick={()=>setDataset(`${j.output_path}/dataset.json`)}>Use dataset for training</button>}
-              {j.status === "running" || j.status === "queued" || j.status === "waiting" ? (
-                <button
-                  style={{ marginLeft: 8 }}
-                  onClick={() => api(`/api/jobs/${j.id}/cancel`, { method: "POST" }).then(refresh)}
-                >
-                  Cancel
-                </button>
-              ) : null}
+            <li key={j.id} style={{ marginBottom: "0.75rem" }}>
+              <JobStatusPanel
+                job={{ ...j, error: j.error || j.error_message }}
+                title={`${j.kind}${j.detector_family ? ` · ${j.detector_family}` : ""}`}
+                extra={
+                  <>
+                    {j.kind === "dataset" && j.status === "completed" && (
+                      <button onClick={() => setDataset(`${j.output_path}/dataset.json`)}>Use dataset for training</button>
+                    )}
+                    {j.status === "running" || j.status === "queued" || j.status === "waiting" ? (
+                      <button
+                        style={{ marginLeft: 8 }}
+                        onClick={() => api(`/api/jobs/${j.id}/cancel`, { method: "POST" }).then(refresh)}
+                      >
+                        Cancel
+                      </button>
+                    ) : null}
+                  </>
+                }
+              />
             </li>
           ))}
         </ul>

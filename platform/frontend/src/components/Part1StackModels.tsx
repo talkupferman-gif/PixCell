@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import { JobStatusPanel, type JobMonitor } from "./JobStatusPanel";
 import { api } from "../lib/api";
 
 type Model = { id: string; name: string; architecture: string; label?: string; seed?: boolean };
@@ -43,7 +44,7 @@ export function Part1StackModels({
   const [busy, setBusy] = useState(false);
   const [threshold, setThreshold] = useState(0.4);
   const [watching, setWatching] = useState<string[]>([]);
-  const [watchInfo, setWatchInfo] = useState<Record<string, { status: string; phase?: string; progress?: number | null; windows_done?: number; windows_total?: number; error?: string }>>({});
+  const [watchInfo, setWatchInfo] = useState<Record<string, JobMonitor>>({});
 
   async function refresh() {
     const catalog = await api<{ models: Model[] }>("/api/models?stage=part1");
@@ -63,17 +64,7 @@ export function Part1StackModels({
     const poll = () => {
       Promise.all(
         watching.map((id) =>
-          api<{
-            id: string;
-            status: string;
-            error?: string;
-            phase?: string;
-            progress?: number | null;
-            windows_done?: number;
-            windows_total?: number;
-            force_cpu?: boolean;
-            fallback_from?: string;
-          }>(`/api/part1/runs/${id}`).then((r) => ({ requested: id, ...r })),
+          api<JobMonitor & { fallback_from?: string; force_cpu?: boolean }>(`/api/part1/runs/${id}`).then((r) => ({ requested: id, ...r })),
         ),
       )
         .then((rows) => {
@@ -217,20 +208,10 @@ export function Part1StackModels({
             <Link to={`/projects/${projectId}/train`}>Train model</Link>
           </div>
           {watching.length > 0 && (
-            <div className="muted" style={{ display: "grid", gap: "0.25rem" }}>
+            <div style={{ display: "grid", gap: "0.5rem" }}>
               {watching.map((id) => {
-                const info = watchInfo[id];
-                const phase = (info?.phase || info?.status || "queued").toLowerCase();
-                const pct =
-                  info?.progress != null && Number.isFinite(info.progress)
-                    ? Math.round(Math.max(0, Math.min(1, info.progress)) * 100)
-                    : null;
-                let label = `${id.slice(0, 8)} · ${phase}`;
-                if (pct != null) label += ` · ${pct}%`;
-                if ((info?.windows_total || 0) > 0) {
-                  label += ` (${info?.windows_done ?? 0}/${info?.windows_total})`;
-                }
-                return <p key={id} style={{ margin: 0 }}>{label}</p>;
+                const info = watchInfo[id] || { id, status: "queued" };
+                return <JobStatusPanel key={id} job={info} title="Detector run" />;
               })}
             </div>
           )}

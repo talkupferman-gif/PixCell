@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { JobStatusPanel, type JobMonitor } from "./JobStatusPanel";
 import { api } from "../lib/api";
 import { PROPOSAL_COLOR } from "../lib/boxSources";
 
@@ -16,32 +17,28 @@ export type Overlay = {
 type Model = { id: string; name: string; seed?: boolean };
 type Run = { id: string; name: string; status: string; created_at?: string | null; proposal_count?: number };
 
-type RunStatus = {
-  id: string;
-  status: string;
-  error?: string;
-  progress?: number | null;
-  phase?: string;
-  windows_done?: number;
-  windows_total?: number;
+type RunStatus = JobMonitor & {
   force_cpu?: boolean;
   fallback_from?: string;
   fallback_reason?: string;
 };
 
 function progressLabel(r: RunStatus): string {
-  const phase = (r.phase || r.status || "").toLowerCase();
+  const phase = (r.progress_detail?.phase || r.phase || r.status || "").toLowerCase();
+  const fraction = r.progress_detail?.fraction ?? r.progress;
   const pct =
-    r.progress != null && Number.isFinite(r.progress)
-      ? Math.round(Math.max(0, Math.min(1, r.progress)) * 100)
+    fraction != null && Number.isFinite(fraction)
+      ? Math.round(Math.max(0, Math.min(1, fraction)) * 100)
       : null;
+  const windowsTotal = r.progress_detail?.windows_total ?? r.windows_total ?? 0;
+  const windowsDone = r.progress_detail?.windows_done ?? r.windows_done ?? 0;
   const device = r.force_cpu ? "CPU" : "GPU";
   if (phase === "waiting" || phase === "queued") {
     return pct != null ? `Queued on ${device}… ${pct}%` : `Queued on ${device}…`;
   }
-  if (phase === "running") {
-    if (pct != null && (r.windows_total || 0) > 0) {
-      return `Running on ${device}… ${pct}% (${r.windows_done ?? 0}/${r.windows_total})`;
+  if (phase === "running" || phase === "detecting") {
+    if (pct != null && windowsTotal > 0) {
+      return `Running on ${device}… ${pct}% (${windowsDone}/${windowsTotal})`;
     }
     return pct != null ? `Running on ${device}… ${pct}%` : `Running on ${device}…`;
   }
@@ -300,7 +297,7 @@ export function Part1TileModels({
               <button type="button" className="primary" disabled={busy || complete || !modelId || !!watchId} onClick={() => void runTile()}>
                 Run
               </button>
-              {watchId && watchInfo && <span className="muted">{progressLabel(watchInfo)}</span>}
+              {watchId && watchInfo && <JobStatusPanel job={watchInfo} title="Detector run" />}
             </>
           )}
           {tab === "view" && (

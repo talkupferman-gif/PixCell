@@ -17,6 +17,7 @@ from annotator_platform.config import get_settings
 from annotator_platform.db.cascade import CascadeItem
 from annotator_platform.db.models import Job, JobStatus, SourceStack, StackPlane, User
 from annotator_platform.db.simple_flow import DetectionTile
+from annotator_platform.services.job_monitor import monitor_fields
 from annotator_platform.services.jobs import create_and_submit_job, refresh_job_status
 from annotator_platform.services.part1 import registry
 from annotator_platform.services.part1.hyperparams import merge_hyperparameters, schema_for_family
@@ -261,7 +262,7 @@ def train_status(db: Session, train_id: str) -> dict[str, Any]:
     if job.log_path and Path(job.log_path).is_file():
         text = Path(job.log_path).read_text(encoding="utf-8", errors="replace")
         log_tail = text[-4000:]
-    return dict(
+    payload = dict(
         id=job.id,
         status=job.status,
         error=job.error_message,
@@ -271,7 +272,12 @@ def train_status(db: Session, train_id: str) -> dict[str, Any]:
         defer_publish=bool(cfg.get("defer_publish")),
         published=bool(cfg.get("_published")),
         discarded=bool(cfg.get("_discarded")),
+        progress=float(job.progress or 0.0),
     )
+    payload.update(monitor_fields(db, job, refresh=False))
+    if payload.get("progress_detail", {}).get("fraction") is not None:
+        payload["progress"] = payload["progress_detail"]["fraction"]
+    return payload
 
 
 def save_train(db: Session, train_id: str, name: str) -> dict[str, Any]:

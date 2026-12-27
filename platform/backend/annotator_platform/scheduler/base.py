@@ -9,6 +9,105 @@ from pathlib import Path
 from typing import Any
 
 
+CLUSTER_FIELDS = (
+    "job_num",
+    "partition",
+    "name",
+    "user",
+    "state",
+    "time",
+    "time_limit",
+    "nodes",
+    "node",
+)
+
+
+def empty_cluster_details(**overrides: Any) -> dict[str, Any]:
+    row = {key: None for key in CLUSTER_FIELDS}
+    row.update({key: overrides.get(key) for key in CLUSTER_FIELDS if key in overrides})
+    return row
+
+
+def parse_squeue_details(line: str) -> dict[str, Any]:
+    parts = [part.strip() for part in line.strip().split("|")]
+    if len(parts) < 9:
+        return empty_cluster_details()
+    return empty_cluster_details(
+        job_num=parts[0] or None,
+        partition=parts[1] or None,
+        name=parts[2] or None,
+        user=parts[3] or None,
+        state=parts[4] or None,
+        time=parts[5] or None,
+        time_limit=parts[6] or None,
+        nodes=parts[7] or None,
+        node=parts[8] or None,
+    )
+
+
+def parse_sacct_details(text: str, scheduler_id: str) -> dict[str, Any]:
+    chosen = None
+    for raw in text.splitlines():
+        parts = [part.strip() for part in raw.split("|")]
+        if len(parts) < 9:
+            continue
+        job_id = parts[0]
+        if job_id == scheduler_id or job_id.startswith(scheduler_id + "."):
+            if chosen is None or job_id == scheduler_id:
+                chosen = parts
+            if job_id == scheduler_id:
+                break
+    if not chosen:
+        return empty_cluster_details(job_num=scheduler_id)
+    return empty_cluster_details(
+        job_num=scheduler_id,
+        partition=chosen[1] or None,
+        name=chosen[2] or None,
+        user=chosen[3] or None,
+        state=chosen[4] or None,
+        time=chosen[5] or None,
+        time_limit=chosen[6] or None,
+        nodes=chosen[7] or None,
+        node=chosen[8] or None,
+    )
+
+
+def slurm_job_details(scheduler_id: str) -> dict[str, Any]:
+    if not scheduler_id or not str(scheduler_id).split(".", 1)[0].isdigit():
+        return empty_cluster_details(job_num=scheduler_id or None)
+    queued = subprocess.run(
+        [
+            "squeue",
+            "-j",
+            scheduler_id,
+            "-h",
+            "-o",
+            "%i|%P|%j|%u|%T|%M|%l|%D|%R",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
+    if queued.returncode == 0 and queued.stdout.strip():
+        return parse_squeue_details(queued.stdout.strip().splitlines()[0])
+    accounting = subprocess.run(
+        [
+            "sacct",
+            "-j",
+            scheduler_id,
+            "--noheader",
+            "--parsable2",
+            "--format=JobID,Partition,JobName,User,State,Elapsed,Timelimit,NNodes,NodeList",
+        ],
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
+    if accounting.returncode != 0 or not accounting.stdout.strip():
+        return empty_cluster_details(job_num=scheduler_id)
+    return parse_sacct_details(accounting.stdout, scheduler_id)
+
+
 @dataclass
 class SubmitResult:
     scheduler_id: str
@@ -27,12 +126,16 @@ class SchedulerAdapter(abc.ABC):
     @abc.abstractmethod
     def cancel(self, scheduler_id: str) -> None: ...
 
+    def details(self, scheduler_id: str) -> dict[str, Any]:
+        return empty_cluster_details(job_num=scheduler_id or None)
+
 
 class LocalScheduler(SchedulerAdapter):
     """Development-only adapter: runs jobs as local subprocesses."""
 
     def __init__(self) -> None:
         self._procs: dict[str, subprocess.Popen] = {}
+        self._started: dict[str, datetime] = {}
         self._lock = threading.Lock()
 
     def submit(
@@ -59,6 +162,7 @@ class LocalScheduler(SchedulerAdapter):
                 )
                 with self._lock:
                     self._procs[job_id] = proc
+                    self._started[job_id] = datetime.utcnow()
                 code = proc.wait()
                 status_path.write_text(
                     "completed\n" if code == 0 else "failed\n", encoding="utf-8"
@@ -85,6 +189,33 @@ class LocalScheduler(SchedulerAdapter):
         if proc is None:
             return "unknown"
         return "running" if proc.poll() is None else "completed"
+
+    def details(self, scheduler_id: str) -> dict[str, Any]:
+        import os
+
+        job_id = scheduler_id.split(":", 1)[-1]
+        with self._lock:
+            proc = self._procs.get(job_id)
+            started = self._started.get(job_id)
+        state = "UNKNOWN"
+        if proc is not None:
+            state = "RUNNING" if proc.poll() is None else "COMPLETED"
+        elapsed = None
+        if started:
+            seconds = max(0, int((datetime.utcnow() - started).total_seconds()))
+            hours, rem = divmod(seconds, 3600)
+            minutes, secs = divmod(rem, 60)
+            elapsed = f"{hours}:{minutes:02d}:{secs:02d}" if hours else f"{minutes}:{secs:02d}"
+        return empty_cluster_details(
+            job_num=scheduler_id,
+            partition="local",
+            name=f"annotator-{job_id[:8]}",
+            user=os.environ.get("USERNAME") or os.environ.get("USER") or "local",
+            state=state,
+            time=elapsed,
+            nodes="1",
+            node="localhost",
+        )
 
     def cancel(self, scheduler_id: str) -> None:
         job_id = scheduler_id.split(":", 1)[-1]
@@ -178,6 +309,9 @@ class SubmitJobScheduler(SchedulerAdapter):
             return "canceled"
         return "failed"
 
+    def details(self, scheduler_id: str) -> dict[str, Any]:
+        return slurm_job_details(scheduler_id)
+
     def cancel(self, scheduler_id: str) -> None:
         subprocess.run(["scancel", scheduler_id], check=False)
 
@@ -247,6 +381,9 @@ class SlurmScheduler(SchedulerAdapter):
         if state.startswith("CANCELLED"):
             return "canceled"
         return "failed"
+
+    def details(self, scheduler_id: str) -> dict[str, Any]:
+        return slurm_job_details(scheduler_id)
 
     def cancel(self, scheduler_id: str) -> None:
         subprocess.run(["scancel", scheduler_id], check=False)

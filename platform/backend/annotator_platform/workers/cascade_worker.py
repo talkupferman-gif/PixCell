@@ -29,6 +29,17 @@ def run(job_dir):
         raise RuntimeError("Requested GPU is unavailable to PyTorch")
     action, cfg = c["action"], c.get("config", {})
     out = job_dir / "output"
+    epochs = cfg.get("epochs")
+    (job_dir / "progress.json").write_text(
+        json.dumps(
+            {
+                "phase": action,
+                "fraction": 0.05,
+                "epochs": int(epochs) if epochs else None,
+            }
+        ),
+        encoding="utf-8",
+    )
     if action.startswith("train_"):
         stage = action.removeprefix("train_")
         config = TrainConfig(**{**cfg, "stage": stage})
@@ -79,6 +90,10 @@ def run(job_dir):
             path=str(result_path.resolve()),
             stack_id=c["stack_id"],
         )
+    (job_dir / "progress.json").write_text(
+        json.dumps({"phase": "completed", "fraction": 1.0}),
+        encoding="utf-8",
+    )
     (job_dir / "result.json").write_text(json.dumps(result))
     (job_dir / "done").write_text("validated")
 

@@ -57,6 +57,7 @@ from annotator_platform.services.auth import (
     is_site_admin,
     require_user,
 )
+from annotator_platform.services.job_monitor import monitor_fields
 from annotator_platform.services.jobs import (
     ACTIVE_JOB_STATUSES,
     cancel_job,
@@ -1017,21 +1018,46 @@ def list_jobs(
     out = []
     for j in rows:
         refresh_job_status(db, j)
-        out.append(
-            {
-                "id": j.id,
-                "kind": j.kind,
-                "status": j.status.value,
-                "scheduler_id": j.scheduler_id,
-                "detector_family": json.loads(j.config_json).get("family"),
-                "progress": j.progress,
-                "output_path": j.output_path,
-                "error_message": j.error_message,
-                "created_at": j.created_at.isoformat(),
-                "updated_at": j.updated_at.isoformat(),
-            }
-        )
+        row = {
+            "id": j.id,
+            "kind": j.kind,
+            "status": j.status.value,
+            "scheduler_id": j.scheduler_id,
+            "detector_family": json.loads(j.config_json).get("family"),
+            "progress": j.progress,
+            "output_path": j.output_path,
+            "error_message": j.error_message,
+            "created_at": j.created_at.isoformat(),
+            "updated_at": j.updated_at.isoformat(),
+        }
+        row.update(monitor_fields(db, j, refresh=False))
+        if row.get("progress_detail", {}).get("fraction") is not None:
+            row["progress"] = row["progress_detail"]["fraction"]
+        out.append(row)
     return out
+
+
+@router.get("/jobs/{job_id}")
+def get_job(
+    job_id: str, db: Session = Depends(get_db), user: User = Depends(get_current_user)
+):
+    job = db.get(Job, job_id)
+    if not job:
+        raise HTTPException(404)
+    refresh_job_status(db, job)
+    payload = {
+        "id": job.id,
+        "kind": job.kind,
+        "status": job.status.value,
+        "scheduler_id": job.scheduler_id,
+        "progress": job.progress,
+        "error_message": job.error_message,
+        "error": job.error_message,
+    }
+    payload.update(monitor_fields(db, job, refresh=False))
+    if payload.get("progress_detail", {}).get("fraction") is not None:
+        payload["progress"] = payload["progress_detail"]["fraction"]
+    return payload
 
 
 @router.post("/jobs/{job_id}/cancel")

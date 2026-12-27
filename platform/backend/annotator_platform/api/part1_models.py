@@ -21,6 +21,7 @@ from annotator_platform.db.session import get_db
 from annotator_platform.db.simple_flow import DetectionTile, ProposalReview
 from annotator_platform.services import detector_results as results
 from annotator_platform.services.auth import get_current_user
+from annotator_platform.services.job_monitor import monitor_fields
 from annotator_platform.services.jobs import ACTIVE_JOB_STATUSES, refresh_job_status
 from annotator_platform.services.part1 import registry, runs as part1_runs, train as part1_train
 from annotator_platform.services.part1.hyperparams import schema_for_family
@@ -189,6 +190,7 @@ def get_run(run_id: str, db: Session = Depends(get_db)):
     if fallback_from:
         out["fallback_from"] = fallback_from
         out["fallback_reason"] = "gpu_queue_timeout"
+    out.update(monitor_fields(db, job, refresh=False))
     return out
 
 

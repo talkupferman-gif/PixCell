@@ -8,6 +8,16 @@ from pathlib import Path
 
 def run(job_dir):
     config = json.loads((job_dir / "config.json").read_text())
+    (job_dir / "progress.json").write_text(
+        json.dumps(
+            {
+                "phase": "training",
+                "fraction": 0.05,
+                "epochs": int(config.get("epochs") or 0) or None,
+            }
+        ),
+        encoding="utf-8",
+    )
     root = Path(config.get("astroseg_path") or "")
     if (root / "src").is_dir():
         sys.path.insert(0, str(root / "src"))
@@ -69,6 +79,10 @@ def run(job_dir):
         unlabeled_dataset=config.get("unlabeled_dataset"),
     )
     load_volume_model(checkpoint, torch.device("cpu"))
+    (job_dir / "progress.json").write_text(
+        json.dumps({"phase": "completed", "fraction": 1.0}),
+        encoding="utf-8",
+    )
     (job_dir / "result.json").write_text(
         json.dumps(
             {

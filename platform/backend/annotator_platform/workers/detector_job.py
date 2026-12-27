@@ -27,6 +27,22 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def write_progress(directory, **payload):
+    path = Path(directory) / "progress.json"
+    tmp = Path(directory) / "progress.json.tmp"
+    tmp.write_text(json.dumps(payload), encoding="utf-8")
+    tmp.replace(path)
+
+
+def planned_windows(snapshot, split):
+    total = 0
+    for tile in snapshot:
+        if tile.get("split") != split:
+            continue
+        total += sum(1 for _ in windows(tile["rect"]))
+    return total
+
+
 def reviewed_windows(tile):
     for window in windows(tile["rect"]):
         x, y, w, h = window
@@ -110,25 +126,24 @@ def run(directory):
                 closing(sqlite3.connect(output / "boxes.sqlite")) as new,
             ):
                 old.backup(new)
-        progress_path = directory / "progress.json"
-
-        def write_progress(done, total):
+        def write_detect_progress(done, total):
             fraction = float(done) / float(total) if total else 1.0
-            progress_path.write_text(
-                json.dumps(
-                    {"done": int(done), "total": int(total), "fraction": fraction}
-                ),
-                encoding="utf-8",
+            write_progress(
+                directory,
+                phase="detecting",
+                done=int(done),
+                total=int(total),
+                fraction=fraction,
             )
 
-        write_progress(0, max(1, sum(1 for _t, rect in config["tiles"] for _ in windows(rect))))
+        write_detect_progress(0, max(1, sum(1 for _t, rect in config["tiles"] for _ in windows(rect))))
         with openslide.OpenSlide(config["slide"]) as slide:
             infer(
                 slide,
                 detector,
                 config["tiles"],
                 output / "boxes.sqlite",
-                progress_cb=write_progress,
+                progress_cb=write_detect_progress,
             )
         result = dict(
             kind="cascade_predict", action=action, path=str(output / "boxes.sqlite")
@@ -139,20 +154,43 @@ def run(directory):
         logs = directory / "logs"
         logs.mkdir(exist_ok=True)
         log_file = logs / "train.log"
+        epochs = int(config["epochs"])
+        train_windows = max(1, planned_windows(config["snapshot"], "train"))
+        write_progress(
+            directory,
+            phase="scoring starting model",
+            epoch=0,
+            epochs=epochs,
+            done=0,
+            total=train_windows,
+            fraction=0.05,
+        )
         baseline = evaluate(detector, config["snapshot"], output / "parent")
         optimizer = detector.optimizer(config["lr"])
         loss = 0.0
         history = []
         augment = bool(config.get("augment", True))
-        for epoch in range(config["epochs"]):
+        for epoch in range(epochs):
             count = 0
+            seen = 0
             positives = 0
             for tile in config["snapshot"]:
                 if tile["split"] != "train":
                     continue
                 with openslide.OpenSlide(tile["slide"]) as slide:
                     for window, labels, clipped in reviewed_windows(tile):
+                        seen += 1
                         if family in WHOLE_CELL and clipped:
+                            write_progress(
+                                directory,
+                                phase=f"epoch {epoch + 1}/{epochs}",
+                                epoch=epoch + 1,
+                                epochs=epochs,
+                                done=seen,
+                                total=train_windows,
+                                last_loss=float(loss),
+                                fraction=0.15 + 0.75 * ((epoch * train_windows + seen) / float(epochs * train_windows)),
+                            )
                             continue
                         patch = slide_window(slide, window)
                         use_labels = labels
@@ -178,6 +216,16 @@ def run(directory):
                         )
                         count += 1
                         positives += len(labels)
+                        write_progress(
+                            directory,
+                            phase=f"epoch {epoch + 1}/{epochs}",
+                            epoch=epoch + 1,
+                            epochs=epochs,
+                            done=seen,
+                            total=train_windows,
+                            last_loss=float(loss),
+                            fraction=0.15 + 0.75 * ((epoch * train_windows + seen) / float(epochs * train_windows)),
+                        )
             if not positives:
                 raise ValueError(
                     "No usable positive windows. Include reviewed cells with space around their boxes."
@@ -190,6 +238,16 @@ def run(directory):
         child = output / checkpoint_name(family)
         detector.save(child)
         del optimizer, detector
+        write_progress(
+            directory,
+            phase="final check",
+            epoch=epochs,
+            epochs=epochs,
+            done=train_windows,
+            total=train_windows,
+            last_loss=float(loss),
+            fraction=0.95,
+        )
         reloaded, _, _ = load_family(family, config["runtime"], child)
         evaluated = evaluate(reloaded, config["snapshot"], output / "child")
         metrics = {

@@ -4,6 +4,7 @@ import AnnotationCanvas, { ToolMode } from "../components/AnnotationCanvas";
 import WorkspaceDialog from "../components/WorkspaceDialog";
 import ReviewPanel from "../components/ReviewPanel";
 import CascadeReview from "../components/CascadeReview";
+import { JobStatusPanel, type JobMonitor } from "../components/JobStatusPanel";
 import { api, uid, getToken, conditionalGet } from "../lib/api";
 import { remember, forget, drafts } from "../lib/draftQueue";
 
@@ -48,6 +49,8 @@ export default function CascadePage() {
   const [error, setError] = useState(""),
     [status, setStatus] = useState(""),
     [busy, setBusy] = useState(false);
+  const [watchJobId, setWatchJobId] = useState("");
+  const [watchJob, setWatchJob] = useState<JobMonitor | null>(null);
   const [draftSettings, setDraftSettings] = useState<any>(null),
     [spacing, setSpacing] = useState<string | null>(null),
     [zs, setZs] = useState<string | null>(null);
@@ -468,7 +471,9 @@ export default function CascadePage() {
       }),
     });
     setStatus(`Training job ${r.id}: ${r.status}`);
-    setCatalogRevision((r) => r + 1);
+    setWatchJobId(r.id);
+    setWatchJob({ id: r.id, status: r.status });
+    setCatalogRevision((rev) => rev + 1);
   }
   async function infer(actionName: string) {
     const r = await api(`/api/projects/${stack.project_id}/cascade/jobs`, {
@@ -481,7 +486,20 @@ export default function CascadePage() {
       }),
     });
     setStatus(`Prediction job ${r.id}: ${r.status}`);
+    setWatchJobId(r.id);
+    setWatchJob({ id: r.id, status: r.status });
   }
+  useEffect(() => {
+    if (!watchJobId) return;
+    const poll = () => {
+      api<JobMonitor>(`/api/jobs/${watchJobId}`)
+        .then((job) => setWatchJob(job))
+        .catch(() => {});
+    };
+    poll();
+    const timer = setInterval(poll, 2500);
+    return () => clearInterval(timer);
+  }, [watchJobId]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement)?.matches("input,textarea,select")) return;
@@ -573,6 +591,11 @@ export default function CascadePage() {
                 : "Saved"}
         </span>
       </nav>
+      {watchJob && (
+        <div style={{ padding: "0.5rem 0.75rem" }}>
+          <JobStatusPanel job={watchJob} title="Cascade job" />
+        </div>
+      )}
       {dialog && (
         <WorkspaceDialog title={dialog} onClose={() => setDialog("")}>
           {dialog === "Stack setup" && (

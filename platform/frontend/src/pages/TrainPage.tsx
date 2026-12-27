@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
+import { JobStatusPanel, type JobMonitor } from "../components/JobStatusPanel";
 import { api } from "../lib/api";
 
 type Model = { id: string; name: string; architecture: string; seed?: boolean; finetunable?: boolean };
@@ -15,11 +16,24 @@ type TrainTile = {
 type Field = {
   key: string;
   type: string;
-  default: any;
+  default: string | number | boolean;
   label: string;
   help?: string;
   min?: number;
   max?: number;
+};
+type JobMonitorSummary = {
+  architecture?: string;
+  metrics?: {
+    validation?: unknown;
+    history?: unknown;
+  } & Record<string, unknown>;
+  hyperparameters?: Record<string, unknown>;
+};
+type CellSetRow = {
+  id: string;
+  label?: string;
+  complete?: boolean;
 };
 
 export default function TrainPage() {
@@ -30,14 +44,17 @@ export default function TrainPage() {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [editing, setEditing] = useState(false);
   const [schema, setSchema] = useState<Field[]>([]);
-  const [hp, setHp] = useState<Record<string, any>>({});
+  const [hp, setHp] = useState<Record<string, string | number | boolean>>({});
   const [trainId, setTrainId] = useState("");
-  const [summary, setSummary] = useState<any>(null);
+  const [trainJob, setTrainJob] = useState<JobMonitor | null>(null);
+  const [morphJobId, setMorphJobId] = useState("");
+  const [morphJob, setMorphJob] = useState<JobMonitor | null>(null);
+  const [summary, setSummary] = useState<JobMonitorSummary | null>(null);
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [saveName, setSaveName] = useState("");
-  const [morphCells, setMorphCells] = useState<any[]>([]);
+  const [morphCells, setMorphCells] = useState<CellSetRow[]>([]);
   const [selectedCells, setSelectedCells] = useState<Set<string>>(new Set());
   const [valFraction, setValFraction] = useState(0.2);
 
@@ -58,7 +75,7 @@ export default function TrainPage() {
     setAllTiles(tiles);
     setSelected(new Set(tiles.map((t) => t.id)));
     setSchema(res.schema || []);
-    const next: Record<string, any> = {};
+    const next: Record<string, string | number | boolean> = {};
     for (const f of res.schema || []) next[f.key] = f.default;
     setHp(next);
     if (!parent && res.models?.length) {
@@ -70,8 +87,8 @@ export default function TrainPage() {
 
   useEffect(() => {
     loadDefaults().catch((e) => setError(String(e.message || e)));
-    api(`/api/projects/${projectId}/cell-sets`)
-      .then((c) => setMorphCells(c.filter((row: any) => row.complete)))
+    api<CellSetRow[]>(`/api/projects/${projectId}/cell-sets`)
+      .then((c) => setMorphCells(c.filter((row) => row.complete)))
       .catch(() => {});
   }, [projectId]);
 
@@ -82,9 +99,10 @@ export default function TrainPage() {
 
   useEffect(() => {
     if (!trainId || summary) return;
-    const timer = setInterval(() => {
-      api(`/api/part1/train/${trainId}`)
+    const poll = () => {
+      api<JobMonitor & { summary?: JobMonitorSummary | null }>(`/api/part1/train/${trainId}`)
         .then((s) => {
+          setTrainJob(s);
           setStatus(`Training ${s.status}`);
           if (s.summary) setSummary(s.summary);
           if (s.status === "failed" || s.status === "canceled") {
@@ -92,9 +110,29 @@ export default function TrainPage() {
           }
         })
         .catch((e) => setError(String(e.message || e)));
-    }, 4000);
+    };
+    poll();
+    const timer = setInterval(poll, 2500);
     return () => clearInterval(timer);
   }, [trainId, summary]);
+
+  useEffect(() => {
+    if (!morphJobId) return;
+    const poll = () => {
+      api<JobMonitor>(`/api/jobs/${morphJobId}`)
+        .then((s) => {
+          setMorphJob(s);
+          setStatus(`Morphology ${s.status}`);
+          if (s.status === "failed" || s.status === "canceled") {
+            setError(s.error || s.status);
+          }
+        })
+        .catch((e) => setError(String(e.message || e)));
+    };
+    poll();
+    const timer = setInterval(poll, 2500);
+    return () => clearInterval(timer);
+  }, [morphJobId]);
 
   const parentModel = useMemo(() => models.find((m) => m.id === parent), [models, parent]);
 
@@ -110,7 +148,7 @@ export default function TrainPage() {
     setError("");
     setSummary(null);
     try {
-      const res = await api(`/api/projects/${projectId}/part1/train`, {
+      const res = await api<{ id: string; status: string }>(`/api/projects/${projectId}/part1/train`, {
         method: "POST",
         body: JSON.stringify({
           model_id: parent,
@@ -120,9 +158,10 @@ export default function TrainPage() {
         }),
       });
       setTrainId(res.id);
+      setTrainJob({ id: res.id, status: res.status });
       setStatus(`Training job ${res.id} · ${res.status}`);
-    } catch (e: any) {
-      setError(e.message || String(e));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
     }
@@ -133,16 +172,17 @@ export default function TrainPage() {
     if (!confirm(`Save as “${saveName.trim()}”? Same name replaces existing weights.`)) return;
     setBusy(true);
     try {
-      const res = await api(`/api/part1/train/${trainId}/save`, {
+      const res = await api<{ name: string }>(`/api/part1/train/${trainId}/save`, {
         method: "POST",
         body: JSON.stringify({ name: saveName.trim() }),
       });
       setStatus(`Saved model ${res.name}`);
       setSummary(null);
       setTrainId("");
+      setTrainJob(null);
       await loadDefaults(parent);
-    } catch (e: any) {
-      setError(e.message || String(e));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
     }
@@ -157,8 +197,9 @@ export default function TrainPage() {
       setStatus("Training discarded");
       setSummary(null);
       setTrainId("");
-    } catch (e: any) {
-      setError(e.message || String(e));
+      setTrainJob(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
     }
@@ -168,13 +209,15 @@ export default function TrainPage() {
     setBusy(true);
     setError("");
     try {
-      const res = await api(`/api/projects/${projectId}/jobs/train-segmenter`, {
+      const res = await api<{ id: string; status: string }>(`/api/projects/${projectId}/jobs/train-segmenter`, {
         method: "POST",
         body: JSON.stringify({ cell_ids: [...selectedCells], val_fraction: valFraction }),
       });
+      setMorphJobId(res.id);
+      setMorphJob({ id: res.id, status: res.status });
       setStatus(`Morphology job ${res.id} · ${res.status}`);
-    } catch (e: any) {
-      setError(e.message || String(e));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
     }
@@ -191,7 +234,9 @@ export default function TrainPage() {
         </p>
       </div>
       {error && <div className="status-pill bad">{error}</div>}
-      {status && <div className="status-pill">{status}</div>}
+      {status && !trainJob && !morphJob && <div className="status-pill">{status}</div>}
+      {trainJob && <JobStatusPanel job={trainJob} title="Part 1 training" />}
+      {morphJob && <JobStatusPanel job={morphJob} title="Part 2 morphology training" />}
 
       <section className="card" style={{ display: "grid", gap: "0.75rem" }}>
         <h3>Part 1 · Box detector</h3>
@@ -269,7 +314,7 @@ export default function TrainPage() {
                     step={f.type === "float" ? "any" : 1}
                     min={f.min}
                     max={f.max}
-                    value={hp[f.key] ?? ""}
+                    value={typeof hp[f.key] === "number" ? Number(hp[f.key]) : ""}
                     onChange={(e) =>
                       setHp({
                         ...hp,

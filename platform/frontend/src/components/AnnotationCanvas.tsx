@@ -93,22 +93,32 @@ function fitRegion(viewer: OpenSeadragon.Viewer, region: Props["region"]) {
   }
 }
 
-/** Keep pan/zoom inside the work tile (or full image). OSD visibilityRatio alone only clamps to the plane. */
-function constrainToWorkRegion(viewer: OpenSeadragon.Viewer, region: Props["region"]) {
+function regionHome(viewer: OpenSeadragon.Viewer, region: NonNullable<Props["region"]>) {
+  return viewer.viewport.imageToViewportRectangle(
+    region.x,
+    region.y,
+    region.width,
+    region.height,
+  );
+}
+
+/** Zoom that fits the work tile, matching OpenSeadragon fitBounds letterboxing. */
+function minZoomForHome(viewer: OpenSeadragon.Viewer, home: OpenSeadragon.Rect) {
+  const aspect = viewer.viewport.getAspectRatio();
+  const fitWidth =
+    home.width / home.height >= aspect ? home.width : home.height * aspect;
+  return 1 / fitWidth;
+}
+
+/** Keep the current zoom and slide the view back inside the tile. Never changes zoom. */
+function clampPanToWorkRegion(viewer: OpenSeadragon.Viewer, region: Props["region"]) {
   if (!region) {
     viewer.viewport.applyConstraints();
     return;
   }
   const vp = viewer.viewport;
-  const home = vp.imageToViewportRectangle(region.x, region.y, region.width, region.height);
+  const home = regionHome(viewer, region);
   const bounds = vp.getBounds(true);
-  // Letterboxed fits make one axis larger than `home`. Using OR here snapped every small
-  // zoom-in back to fitBounds — zoom felt completely broken. Only force-fit when zoomed
-  // out past the tile on BOTH axes.
-  if (bounds.width > home.width + 1e-9 && bounds.height > home.height + 1e-9) {
-    vp.fitBounds(home, true);
-    return;
-  }
   const viewW = Math.min(bounds.width, home.width);
   const viewH = Math.min(bounds.height, home.height);
   const maxX = home.x + home.width - viewW;
@@ -122,8 +132,67 @@ function constrainToWorkRegion(viewer: OpenSeadragon.Viewer, region: Props["regi
       ? Math.min(Math.max(bounds.y, home.y), maxY)
       : home.y - (bounds.height - home.height) / 2;
   if (Math.abs(x - bounds.x) > 1e-9 || Math.abs(y - bounds.y) > 1e-9) {
-    vp.fitBounds(new OpenSeadragon.Rect(x, y, bounds.width, bounds.height), true);
+    vp.panTo(
+      new OpenSeadragon.Point(x + bounds.width / 2, y + bounds.height / 2),
+      true,
+    );
   }
+}
+
+function panByInsideRegion(
+  viewer: OpenSeadragon.Viewer,
+  delta: OpenSeadragon.Point,
+  region: Props["region"],
+) {
+  if (!region) {
+    viewer.viewport.panBy(delta, true);
+    viewer.viewport.applyConstraints();
+    return;
+  }
+  const vp = viewer.viewport;
+  const home = regionHome(viewer, region);
+  const bounds = vp.getBounds(true);
+  const viewW = Math.min(bounds.width, home.width);
+  const viewH = Math.min(bounds.height, home.height);
+  const maxX = home.x + home.width - viewW;
+  const maxY = home.y + home.height - viewH;
+  const nextX =
+    bounds.width <= home.width
+      ? Math.min(Math.max(bounds.x + delta.x, home.x), maxX)
+      : home.x - (bounds.width - home.width) / 2;
+  const nextY =
+    bounds.height <= home.height
+      ? Math.min(Math.max(bounds.y + delta.y, home.y), maxY)
+      : home.y - (bounds.height - home.height) / 2;
+  if (Math.abs(nextX - bounds.x) < 1e-9 && Math.abs(nextY - bounds.y) < 1e-9) return;
+  vp.panTo(
+    new OpenSeadragon.Point(nextX + bounds.width / 2, nextY + bounds.height / 2),
+    true,
+  );
+}
+
+function zoomByInsideRegion(
+  viewer: OpenSeadragon.Viewer,
+  factor: number,
+  refPoint: OpenSeadragon.Point,
+  region: Props["region"],
+) {
+  const vp = viewer.viewport;
+  const current = vp.getZoom(true);
+  let target = current * factor;
+  if (region) {
+    const minZoom = minZoomForHome(viewer, regionHome(viewer, region));
+    if (factor < 1 && current <= minZoom + 1e-6) return;
+    if (target <= minZoom + 1e-6) {
+      fitRegion(viewer, region);
+      return;
+    }
+  }
+  const maxZoom = vp.getMaxZoom();
+  if (target > maxZoom) target = maxZoom;
+  if (Math.abs(target - current) < 1e-9) return;
+  vp.zoomTo(target, refPoint, true);
+  clampPanToWorkRegion(viewer, region);
 }
 
 function applyWorkClip(viewer: OpenSeadragon.Viewer, region: Props["region"]) {
@@ -253,7 +322,7 @@ export default function AnnotationCanvas(props: Props) {
           true,
         );
       }
-      constrainToWorkRegion(viewer, region);
+      clampPanToWorkRegion(viewer, region);
       activeRegion.current = key;
     });
     viewer.addHandler("animation", onRedraw);
@@ -542,12 +611,13 @@ export default function AnnotationCanvas(props: Props) {
         if (!panRaf) {
           panRaf = requestAnimationFrame(() => {
             panRaf = 0;
-            viewer.viewport.panBy(
+            panByInsideRegion(
+              viewer,
               new OpenSeadragon.Point(panAccum.x, panAccum.y),
+              propsRef.current.region,
             );
             panAccum.x = 0;
             panAccum.y = 0;
-            constrainToWorkRegion(viewer, propsRef.current.region);
           });
         }
         return;
@@ -567,12 +637,13 @@ export default function AnnotationCanvas(props: Props) {
         if (!panRaf) {
           panRaf = requestAnimationFrame(() => {
             panRaf = 0;
-            viewer.viewport.panBy(
+            panByInsideRegion(
+              viewer,
               new OpenSeadragon.Point(panAccum.x, panAccum.y),
+              propsRef.current.region,
             );
             panAccum.x = 0;
             panAccum.y = 0;
-            constrainToWorkRegion(viewer, propsRef.current.region);
           });
         }
       }
@@ -584,14 +655,16 @@ export default function AnnotationCanvas(props: Props) {
         cancelAnimationFrame(panRaf);
         panRaf = 0;
         if (panAccum.x || panAccum.y) {
-          viewer.viewport.panBy(
+          panByInsideRegion(
+            viewer,
             new OpenSeadragon.Point(panAccum.x, panAccum.y),
+            propsRef.current.region,
           );
           panAccum.x = 0;
           panAccum.y = 0;
         }
       }
-      constrainToWorkRegion(viewer, propsRef.current.region);
+      clampPanToWorkRegion(viewer, propsRef.current.region);
       viewportBusy = false;
       paintOverlay();
       publishViewport();
@@ -606,8 +679,12 @@ export default function AnnotationCanvas(props: Props) {
       );
       // Normalize Windows/trackpad deltas (pixels vs lines) so zoom steps feel usable.
       const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * rect.height : e.deltaY;
-      viewer.viewport.zoomBy(Math.exp(-dy * 0.0025), point);
-      constrainToWorkRegion(viewer, propsRef.current.region);
+      zoomByInsideRegion(
+        viewer,
+        Math.exp(-dy * 0.0025),
+        point,
+        propsRef.current.region,
+      );
       paintOverlay();
     };
     canvas.addEventListener("mousedown", panStart);
@@ -1238,7 +1315,7 @@ export default function AnnotationCanvas(props: Props) {
     if (viewer?.isOpen() && workRegionKey !== activeRegion.current) {
       applyWorkClip(viewer, propsRef.current.region);
       fitRegion(viewer, propsRef.current.region);
-      constrainToWorkRegion(viewer, propsRef.current.region);
+      clampPanToWorkRegion(viewer, propsRef.current.region);
       activeRegion.current = workRegionKey;
     }
   }, [workRegionKey]);

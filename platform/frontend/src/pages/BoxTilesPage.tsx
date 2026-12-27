@@ -502,7 +502,7 @@ export default function BoxTilesPage() {
                     editable={editable}
                     undo={undo}
                     redo={redo}
-                    help="Left-drag draws a box. Space+left-drag or middle-drag pans. Right-click opposite corners also draws a box. Click inside a box to select it. Shift+drag moves a selected box; Shift+drag a corner resizes. Ctrl+click deletes. Ctrl+Z / Ctrl+Y undo / redo."
+                    help="Left-drag pans. Right-click one corner, then right-click the opposite corner to draw a box. Click inside a box to select it. Shift+drag moves a selected box; Shift+drag a corner resizes. Ctrl+click deletes. Escape cancels an unfinished box. Ctrl+Z / Ctrl+Y undo / redo."
                   />
                 </>
               }

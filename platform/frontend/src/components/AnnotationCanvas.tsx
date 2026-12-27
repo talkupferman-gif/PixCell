@@ -369,7 +369,6 @@ export default function AnnotationCanvas(props: Props) {
     };
     let down = {x: 0, y: 0};
     let drawingDrag = false;
-    let spaceHeld = false;
     const panStart = (e: MouseEvent) => {
       skipClick = false;
       const current = propsRef.current;
@@ -401,8 +400,8 @@ export default function AnnotationCanvas(props: Props) {
         }
         return;
       }
-      // Box-tile pointer model (quickBoxes): left-drag draws a box; Shift+left edits the
-      // selected box; Space+left-drag or middle-drag pans; right-click opposite corners still draws.
+      // Box-tile pointer model (quickBoxes): left-drag always pans; Shift+left edits the
+      // selected box; new boxes are created via right-click opposite corners only.
       const tilePointers = !!(current.editorControls && current.quickBoxes);
       if (
         tilePointers &&
@@ -450,31 +449,6 @@ export default function AnnotationCanvas(props: Props) {
             };
             return;
           }
-        }
-      }
-      if (
-        tilePointers &&
-        e.button === 0 &&
-        !e.shiftKey &&
-        !e.ctrlKey &&
-        !spaceHeld &&
-        !current.measuring &&
-        !current.readOnly
-      ) {
-        const p = imagePoint(e);
-        if (p) {
-          current.onBoxDrawStart?.();
-          gesture = {
-            kind: "draw",
-            id: "draft",
-            start: p,
-            bounds: [p.x, p.y, p.x, p.y],
-            target: [p.x, p.y],
-            corner: 0,
-            preview: [p.x, p.y, p.x, p.y],
-            nextTarget: [p.x, p.y],
-          };
-          return;
         }
       }
       // Legacy non-tile editors: left-drag draws in box mode; select mode edits without Shift.
@@ -549,11 +523,7 @@ export default function AnnotationCanvas(props: Props) {
         lastDrag = { x: e.clientX, y: e.clientY };
         return;
       }
-      if (
-        (e.button === 1 || (e.button === 0 && (!tilePointers || spaceHeld))) &&
-        !strokeRef.current &&
-        !branchRef.current
-      )
+      if (e.button === 0 && !strokeRef.current && !branchRef.current)
         lastDrag = { x: e.clientX, y: e.clientY };
     };
     const panMove = (e: MouseEvent) => {
@@ -582,7 +552,7 @@ export default function AnnotationCanvas(props: Props) {
         }
         return;
       }
-      if (lastDrag && (e.buttons & 1 || e.buttons & 4 || (propsRef.current.brushPaint && e.buttons & 2)) && !propsRef.current.cellposeControls) {
+      if (lastDrag && (e.buttons & 1 || (propsRef.current.brushPaint && e.buttons & 2)) && !propsRef.current.cellposeControls) {
         if (Math.hypot(e.clientX - down.x, e.clientY - down.y) >= 3) skipClick = true;
         const delta = viewer.viewport.deltaPointsFromPixels(
           new OpenSeadragon.Point(
@@ -685,8 +655,15 @@ export default function AnnotationCanvas(props: Props) {
           strokeRef.current = null;
         } else {
           propsRef.current.onBoxDrawStart?.();
-          strokeRef.current = null;
           boxStart.current = p;
+          const mark = 3;
+          strokeRef.current = [
+            { x: p.x - mark, y: p.y - mark },
+            { x: p.x + mark, y: p.y - mark },
+            { x: p.x + mark, y: p.y + mark },
+            { x: p.x - mark, y: p.y + mark },
+            { x: p.x - mark, y: p.y - mark },
+          ];
         }
         paintOverlay();
       } else if (
@@ -829,10 +806,6 @@ export default function AnnotationCanvas(props: Props) {
       propsRef.current.onSelect(hit ? [hit] : [], e.shiftKey);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === " " || e.code === "Space") {
-        spaceHeld = e.type === "keydown";
-        if (e.type === "keydown") e.preventDefault();
-      }
       if (e.key === "Escape") {
         gesture = null;
         strokeRef.current = null;
@@ -847,7 +820,6 @@ export default function AnnotationCanvas(props: Props) {
     window.addEventListener("mouseup", onUp);
     canvas.addEventListener("click", onClick);
     window.addEventListener("keydown", onKey);
-    window.addEventListener("keyup", onKey);
 
     function imagePoint(e: MouseEvent) {
       const viewer = viewerRef.current;
@@ -1126,7 +1098,6 @@ export default function AnnotationCanvas(props: Props) {
       window.removeEventListener("mouseup", onUp);
       canvas.removeEventListener("click", onClick);
       window.removeEventListener("keydown", onKey);
-      window.removeEventListener("keyup", onKey);
       // A canceled, unopened viewer has no valid image coordinate system.
       // React StrictMode mounts/cleans up once before the actual image opens.
       if (viewer.isOpen()) {

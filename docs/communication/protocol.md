@@ -102,6 +102,8 @@ The initial `CONTEXT` request for a workstream takes precedence over starting a 
 
 Keep implementation work isolated on a descriptive branch: `<workstream>/<short-task>` (example: `ui/tile-label-help`). Prefer a focused PR. The coordination-system bootstrap is the exception that may land protocol files together.
 
+`main` and `development` stay. After a topic branch is fully merged into GitHub `development` or GitHub `main`, delete that branch on GitHub and locally. Fetch first. Delete only when the branch tip is already contained in the target. Never delete an unmerged branch, or a branch another session may still be using.
+
 Treat other workstreams' interfaces as boundaries. Propose shared-interface changes through a `REVIEW` or `QUERY` issue before editing another workstream's owned paths.
 
 ## Safety and access

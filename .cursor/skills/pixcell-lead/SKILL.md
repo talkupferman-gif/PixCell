@@ -71,6 +71,7 @@ On every PixCell session that can read the repository:
    - **Path creation:** Nested paths under allowed homes are fine; stop before inventing new top-level trees. Planned extras stay plans until the user asks to create them.
 5. **Major decisions (ADRs):** For major architecture, schema, or model-contract changes, propose an ADR under `docs/decisions/ADR-<id>-<slug>.md`, update the decision register, and **create the ADR file only if the user asks for an ADR this session**. Never mark a decision `ACCEPTED` without explicit human approval.
 6. **Pre-finish gate:** Run `pixcell-qa-review` before proposing a commit/push for normal feature work. For routine version updates, skip QA and follow `pixcell-release`’s fast ceremony. Stop and wait for explicit Segev/Tal approval before push/upload/promote — **one** approval may cover all three when they ask in one message.
+7. **Merged-branch cleanup:** After an approved merge into GitHub `development` or GitHub `main`, fetch and delete every topic branch whose tip is already contained in that target, both on GitHub and locally. Keep `main` and `development`. Never delete an unmerged branch, or a branch another session may still be using. Name any leftover unmerged branch in the handoff. This cleanup does not authorize push, cluster sync, or promote.
 
 ## Hard Stops
 

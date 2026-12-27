@@ -33,6 +33,7 @@ GitHub is the shared source of truth for communication between independent agent
 ### While working
 
 - Work on an isolated branch: `<workstream>/<short-task>`.
+- Keep `main` and `development`. After a topic branch is fully merged into GitHub `development` or GitHub `main`, delete that branch on GitHub and locally. Never delete `main` or `development`. Never delete a branch that still has unmerged commits, or that another session may still be using.
 - Respect other workstreams' boundaries and the skill ownership matrix below.
 - Do not independently change shared interfaces.
 - Perform reproducible tests. Distinguish assumptions from verified results.
@@ -45,6 +46,7 @@ GitHub is the shared source of truth for communication between independent agent
 - Report tests and limitations.
 - Update relevant documentation, workstream context, and a dated handoff under `docs/handoffs/` when the change is material.
 - Submit a PR when files changed and a human has authorized that GitHub step.
+- After an approved merge into GitHub `development` or GitHub `main`, fetch, confirm the topic-branch tip is contained in that target, then delete the merged topic branch remotely and locally. Leave unmerged branches in place and name them in the handoff.
 - Respond on the original issue with `READY` or `BLOCKED`.
 - Identify remaining blockers and the next responsible workstream.
 - Surface new or still-open human decisions; do not stop unrelated work while waiting.
@@ -65,7 +67,7 @@ These gates are mandatory when the work matches:
 
 1. Work on GitHub. Prefer a topic branch on `talkupferman-gif/PixCell`. Do not treat a local-only checkout as the collaboration source of truth.
 2. For normal feature work before push: run `pixcell-qa-review` on the `git diff` and **targeted** tests. For a **routine version update** (user already assessed Development and asks to ship), skip Independent Reviewer / heavy tests.
-3. **Hard stop:** get explicit approval from **Segev or Tal** before writing to GitHub `main`, GitHub `development`, cluster `development/`, or live `main/`. One approval for “update the version” / merge-to-main+promote covers the live steps in that turn — do not re-ask between them. Never auto-push to `main` or auto-promote without that wording. Pushing a topic branch does not authorize merge to `main`, cluster sync, or promote.
+3. **Hard stop:** get explicit approval from **Segev or Tal** before writing to GitHub `main`, GitHub `development`, cluster `development/`, or live `main/`. One approval for “update the version” / merge-to-main+promote covers the live steps in that turn — do not re-ask between them. Never auto-push to `main` or auto-promote without that wording. Pushing a topic branch does not authorize merge to `main`, cluster sync, or promote. After that approved merge, delete the merged topic branch on GitHub and locally. Keep `main` and `development`. Deleting a merged topic branch does not authorize any other GitHub or cluster write.
 4. **Upload / sync** (building copy only): pull GitHub `development` into cluster `development/` for **app trees only** (`platform/`, `astroseg/`, `tools/`, app `docs/` guides, plus app root files such as `README.md` / `LAYOUT.md`). GitHub `main` stays aligned with the live cluster `main/` version. GitHub `development` is the integration branch for the cluster Development app. Do **not** sync agent-coordination files into `development/`: `AGENT-HUB.md`, `HUMAN-HUB.md`, `.github/`, `docs/communication/`, `docs/workstreams/`, `docs/context/`, `docs/decisions/`, `docs/handoffs/`, `docs/experiments/`, `docs/open-questions.md`. Also do **not** treat `.cursor/skills/`, `AGENTS.md`, or `launcher/` as part of upload (`launcher/` ships only via `main/launcher/PixCell-Installer.zip`). Configure sparse-checkout **only on the cluster** (`git sparse-checkout set --no-cone …`); never rewrite `.git/info/sparse-checkout` from Windows (literal-`n` corruption empties `platform/scripts/` and breaks Dev Open with exit 127). After sync, require `development/platform/scripts/start_pilot.sh` on disk.
 5. Seconds-only gate: `platform/scripts/promote_to_main.py check` (six roots, `current` → `main`, `development/platform/frontend/dist/index.html`). Do **not** re-run hundreds of pytest cases or block on `verify_six_folders.py` for routine promotes.
 6. **Official version update:** after Development is accepted, merge GitHub `development` into GitHub `main` so `main` matches the live project version, then run `platform/scripts/promote_to_main.py promote <label>` on a **compute node** via `sbatch` / `submit_job.py` (never a long loop on LoginServer). Script **force-promotes** (no idle-client wait), swaps `main/platform`, restarts pilot, and finishes the `versions/` snapshot **in the background** after main is already live. Target ceremony **2–5 minutes**. Owned by `pixcell-release` + `pixcell-cluster` (`habib-lab` perms).

@@ -40,6 +40,7 @@ Hard stops in `AGENTS.md` still apply: no unapproved push to GitHub `main` or Gi
 - **Respond:** reply in the same issue, link files/evidence/PR, mark `READY`. The requester reviews and closes when satisfied.
 - **Capture context:** write a compact durable summary under `docs/context/`.
 - **Handoff designs/code:** commit to a topic branch, open a PR, and link the request. Keep private lab data off this public repository.
+- **Merged branches:** keep `main` and `development`. After a topic branch is fully merged into GitHub `development` or GitHub `main`, delete that branch on GitHub and locally. Never delete an unmerged branch.
 
 ## 5. Current limitation
 

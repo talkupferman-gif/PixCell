@@ -269,6 +269,8 @@ def train_status(db: Session, train_id: str) -> dict[str, Any]:
         summary=summary,
         log_tail=log_tail,
         train_label=cfg.get("train_label"),
+        parent_id=cfg.get("model_id"),
+        parent_name=cfg.get("model_name"),
         defer_publish=bool(cfg.get("defer_publish")),
         published=bool(cfg.get("_published")),
         discarded=bool(cfg.get("_discarded")),

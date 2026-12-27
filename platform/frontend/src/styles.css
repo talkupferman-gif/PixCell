@@ -615,6 +615,79 @@ a {
   padding: 0.5rem 0.65rem;
 }
 
+.train-comparison {
+  display: grid;
+  gap: 0.7rem;
+}
+
+.train-comparison h4,
+.train-comparison h5 {
+  margin: 0;
+}
+
+.train-compare-wrap {
+  overflow-x: auto;
+}
+
+.train-compare-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.92rem;
+}
+
+.train-compare-table th,
+.train-compare-table td {
+  text-align: left;
+  padding: 0.35rem 0.5rem;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+
+.train-compare-table thead th {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+
+.train-hp-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  gap: 0.4rem 0.75rem;
+  margin: 0.35rem 0 0;
+}
+
+.train-hp-item dt {
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.train-hp-item dd {
+  margin: 0.1rem 0 0;
+}
+
+.train-full-record {
+  white-space: pre-wrap;
+  font-size: 12px;
+  max-height: 18rem;
+  overflow: auto;
+  background: var(--panel-2);
+  border-radius: 8px;
+  padding: 0.5rem 0.65rem;
+}
+
+.model-history-item {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.model-history-panel {
+  display: grid;
+  gap: 0.6rem;
+  padding: 0.65rem 0.75rem;
+  background: var(--panel-2);
+  border-radius: 8px;
+}
+
 .tiles-plane-bar {
   display: flex;
   flex-wrap: wrap;

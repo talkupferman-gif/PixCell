@@ -75,7 +75,7 @@ _FIELDS = [
         "type": "int",
         "min": 0,
         "max": 2_147_483_647,
-        "default": 42,
+        "default": 27,
         "label": "Random seed",
         "help": "Fixes randomness for splits and augmentation so runs are more reproducible. Change it to get a different random split.",
     },

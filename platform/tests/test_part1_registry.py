@@ -45,6 +45,7 @@ def test_hyperparam_defaults():
 
     d = defaults_for_family("yolo11")
     assert d["epochs"] == 3
+    assert d["seed"] == 27
     assert d["augment"] is True
     merged = merge_hyperparameters("yolo11", {"epochs": 10, "unknown": 1})
     assert merged["epochs"] == 10
@@ -78,6 +79,12 @@ def test_publish_overwrite(part1_settings, tmp_path: Path, monkeypatch):
         assert (dest / "last_metrics.json").is_file()
         manifest = json.loads((dest / "manifest.json").read_text())
         assert manifest["replaced_in_place"] is False
+        history_files = sorted((dest / "history").glob("*.json"))
+        assert len(history_files) == 1
+        first = json.loads(history_files[0].read_text())
+        assert first["metrics"]["metrics"]["mAP50"] == 0.1
+        listed = registry.list_model_history(db, row.id)
+        assert len(listed["history"]) == 1
 
     weights.write_bytes(b"weights-v2-longer")
     with db_session.SessionLocal() as db:
@@ -89,11 +96,21 @@ def test_publish_overwrite(part1_settings, tmp_path: Path, monkeypatch):
             parent_model_id=None,
             metrics={"mAP50": 0.2, "dataset_type": "synthetic"},
             train_dir="train/part1/2026-01-02_1200_demo",
+            config={"seed": 27, "epochs": 3},
         )
         assert row2.name == "demo-model"
         manifest = json.loads((model_dir("demo-model") / "manifest.json").read_text())
         assert manifest["replaced_in_place"] is True
         assert (model_dir("demo-model") / "yolo11.pt").read_bytes() == b"weights-v2-longer"
+        last = json.loads((model_dir("demo-model") / "last_metrics.json").read_text())
+        assert last["metrics"]["mAP50"] == 0.2
+        history_files = sorted((model_dir("demo-model") / "history").glob("*.json"))
+        assert len(history_files) == 2
+        scores = [json.loads(path.read_text())["metrics"]["metrics"]["mAP50"] for path in history_files]
+        assert scores == [0.1, 0.2]
+        listed = registry.list_model_history(db, row2.id)
+        assert len(listed["history"]) == 2
+        assert listed["latest"]["metrics"]["mAP50"] == 0.2
 
 
 def test_models_api_part2_placeholder(client, auth_header):
@@ -111,6 +128,11 @@ def test_models_api_part1(client, auth_header):
     assert body["stage"] == "part1"
     assert "families" in body
     assert len(body["families"]) == 4
+
+
+def test_model_history_api_missing(client, auth_header):
+    res = client.get("/api/models/part1/missing-model/history", headers=auth_header)
+    assert res.status_code == 404
 
 
 def test_list_models_dedupes_seeds_and_hides_cellfinder(part1_settings, tmp_path: Path, monkeypatch):

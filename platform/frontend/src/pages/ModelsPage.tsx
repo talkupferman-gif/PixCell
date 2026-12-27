@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
+import { ScoreSummary, TrainComparison, type TrainSummary, childValidation, datasetTypeOf } from "../components/TrainComparison";
 import { api } from "../lib/api";
 
 type Model = {
@@ -8,14 +9,56 @@ type Model = {
   architecture: string;
   label?: string;
   seed?: boolean;
-  metrics?: any;
+  parent?: string | null;
+  metrics?: unknown;
 };
+
+type HistoryEntry = {
+  file?: string;
+  saved_at_utc?: string;
+  train_label?: string;
+  dataset_type?: string;
+  parent_model_id?: string | null;
+  hyperparameters?: Record<string, unknown>;
+  metrics?: unknown;
+};
+
+type HistoryPayload = {
+  id: string;
+  name: string;
+  parent?: string | null;
+  latest?: unknown;
+  history: HistoryEntry[];
+};
+
+function summaryFromHistory(entry: HistoryEntry, architecture: string, name: string): TrainSummary {
+  let metrics: TrainSummary["metrics"] = null;
+  if (entry.metrics && typeof entry.metrics === "object") {
+    const wrapper = entry.metrics as { dataset_type?: string; metrics?: TrainSummary["metrics"] } & TrainSummary["metrics"];
+    const nested = wrapper.metrics && typeof wrapper.metrics === "object" ? wrapper.metrics : wrapper;
+    metrics = {
+      ...nested,
+      dataset_type: entry.dataset_type || wrapper.dataset_type || nested.dataset_type,
+    };
+  }
+  return {
+    architecture,
+    name_hint: name,
+    train_label: entry.train_label,
+    parent_id: entry.parent_model_id,
+    hyperparameters: entry.hyperparameters || null,
+    metrics,
+  };
+}
 
 export default function ModelsPage() {
   const [part1, setPart1] = useState<Model[]>([]);
   const [part2Message, setPart2Message] = useState("");
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
+  const [openId, setOpenId] = useState("");
+  const [history, setHistory] = useState<HistoryPayload | null>(null);
+  const [historyError, setHistoryError] = useState("");
 
   async function refresh() {
     const a = await api<{ models: Model[] }>("/api/models?stage=part1");
@@ -28,6 +71,24 @@ export default function ModelsPage() {
     refresh().catch((e) => setError(String(e.message || e)));
   }, []);
 
+  async function toggleHistory(model: Model) {
+    if (openId === model.id) {
+      setOpenId("");
+      setHistory(null);
+      setHistoryError("");
+      return;
+    }
+    setOpenId(model.id);
+    setHistory(null);
+    setHistoryError("");
+    try {
+      const payload = await api<HistoryPayload>(`/api/models/part1/${model.id}/history`);
+      setHistory(payload);
+    } catch (e) {
+      setHistoryError(e instanceof Error ? e.message : String(e));
+    }
+  }
+
   async function remove(model: Model) {
     const seedNote = model.seed
       ? " This is a seed/base model — it will be hidden from the app (shared runtime weights are kept on disk)."
@@ -39,9 +100,13 @@ export default function ModelsPage() {
       setError("");
       await api(`/api/models/part1/${model.id}?remove_boxes=true`, { method: "DELETE" });
       setStatus(`Deleted ${model.name}`);
+      if (openId === model.id) {
+        setOpenId("");
+        setHistory(null);
+      }
       await refresh();
-    } catch (e: any) {
-      setError(e.message || String(e));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
     }
   }
 
@@ -60,18 +125,51 @@ export default function ModelsPage() {
         ) : (
           <ul style={{ listStyle: "none", padding: 0, display: "grid", gap: "0.75rem" }}>
             {part1.map((m) => (
-              <li key={m.id} style={{ display: "flex", gap: "1rem", alignItems: "center", flexWrap: "wrap" }}>
-                <strong>{m.name}</strong>
-                <span className="muted">{m.label || m.architecture}</span>
-                {m.seed && <span className="muted">seed</span>}
-                {m.metrics?.metrics && (
-                  <span className="muted" title={JSON.stringify(m.metrics)}>
-                    metrics available
-                  </span>
+              <li key={m.id} className="model-history-item">
+                <div style={{ display: "flex", gap: "1rem", alignItems: "center", flexWrap: "wrap" }}>
+                  <strong>{m.name}</strong>
+                  <span className="muted">{m.label || m.architecture}</span>
+                  {m.seed && <span className="muted">seed</span>}
+                  {!m.seed && <ScoreSummary metrics={m.metrics} />}
+                  {!m.seed && childValidation(m.metrics) && (
+                    <span className="muted">dataset {datasetTypeOf(m.metrics)}</span>
+                  )}
+                  <button type="button" onClick={() => void toggleHistory(m)}>
+                    {openId === m.id ? "Hide history" : "History"}
+                  </button>
+                  <button type="button" onClick={() => void remove(m)}>
+                    Delete
+                  </button>
+                </div>
+                {openId === m.id && (
+                  <div className="model-history-panel">
+                    {historyError && <div className="status-pill bad">{historyError}</div>}
+                    {!history && !historyError && <p className="muted">Loading history…</p>}
+                    {history && history.history.length === 0 && (
+                      <p className="muted">
+                        {m.seed
+                          ? "Seed models keep the original checkpoint. Fine-tune history starts after the first Save."
+                          : "No Save history files yet. The latest metrics above are still stored with this model."}
+                      </p>
+                    )}
+                    {history?.history
+                      .slice()
+                      .reverse()
+                      .map((entry, index) => (
+                        <details key={entry.file || `${entry.saved_at_utc}-${index}`} open={index === 0}>
+                          <summary>
+                            {entry.saved_at_utc || "Saved run"}
+                            {entry.train_label ? ` · ${entry.train_label}` : ""}
+                          </summary>
+                          <TrainComparison
+                            summary={summaryFromHistory(entry, m.architecture, m.name)}
+                            parentName={entry.parent_model_id || m.parent || "Starting model"}
+                            fullRecord={entry}
+                          />
+                        </details>
+                      ))}
+                  </div>
                 )}
-                <button type="button" onClick={() => void remove(m)}>
-                  Delete
-                </button>
               </li>
             ))}
           </ul>

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import shutil
 import uuid
 from datetime import datetime
@@ -196,6 +197,79 @@ def _read_last_metrics(folder: Path) -> dict[str, Any]:
         return {}
 
 
+def _safe_history_label(label: str) -> str:
+    safe = re.sub(r"[^A-Za-z0-9._-]+", "-", (label or "save").strip())[:80]
+    return safe or "save"
+
+
+def _append_metrics_history(
+    dest: Path,
+    *,
+    name: str,
+    family: str,
+    parent_model_id: str | None,
+    metrics: dict[str, Any],
+    last_metrics: dict[str, Any],
+    train_dir: str | None,
+    config: dict[str, Any] | None,
+    sha: str,
+    replaced: bool,
+) -> Path:
+    """Keep every Save as an immutable record next to the published model."""
+    history_dir = dest / "history"
+    history_dir.mkdir(parents=True, exist_ok=True)
+    train_label = Path(str(train_dir)).name if train_dir else ""
+    stamp = datetime.utcnow().strftime("%Y-%m-%dT%H%M%S")
+    safe = _safe_history_label(train_label or name)
+    path = history_dir / f"{stamp}_{safe}.json"
+    suffix = 2
+    while path.exists():
+        path = history_dir / f"{stamp}_{safe}-{suffix}.json"
+        suffix += 1
+    record = dict(
+        saved_at_utc=datetime.utcnow().isoformat() + "Z",
+        name=name,
+        family=family,
+        parent_model_id=parent_model_id,
+        train_dir=train_dir,
+        train_label=train_label,
+        dataset_id=metrics.get("dataset_id") or metrics.get("frozen_dataset_snapshot_id"),
+        dataset_type=last_metrics.get("dataset_type"),
+        weights_sha256=sha,
+        replaced_in_place=replaced,
+        hyperparameters=config or {},
+        metrics=last_metrics,
+    )
+    path.write_text(json.dumps(record, indent=2), encoding="utf-8")
+    return path
+
+
+def list_model_history(db: Session, model_id: str) -> dict[str, Any]:
+    model = get_model(db, model_id)
+    meta = _metrics(model)
+    folder = models_part1_root() / model.name
+    latest = meta.get("last_metrics") or _read_last_metrics(folder)
+    history: list[dict[str, Any]] = []
+    hist_dir = folder / "history"
+    if hist_dir.is_dir() and not meta.get("seed"):
+        for path in sorted(hist_dir.glob("*.json")):
+            try:
+                payload = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                continue
+            if isinstance(payload, dict):
+                payload.setdefault("file", path.name)
+                history.append(payload)
+    return dict(
+        id=model.id,
+        name=model.name,
+        parent=model.parent_model_id,
+        seed=bool(meta.get("seed")),
+        latest=latest,
+        history=history,
+    )
+
+
 def _prefer_model(a: ModelRegistry, b: ModelRegistry) -> ModelRegistry:
     """Prefer global (project_id NULL), then newer created_at."""
     a_global = a.project_id is None
@@ -308,6 +382,18 @@ def publish_overwrite(
         "updated_at_utc": datetime.utcnow().isoformat() + "Z",
     }
     (dest / "last_metrics.json").write_text(json.dumps(last_metrics, indent=2), encoding="utf-8")
+    _append_metrics_history(
+        dest,
+        name=name,
+        family=family,
+        parent_model_id=parent_model_id,
+        metrics=metrics,
+        last_metrics=last_metrics,
+        train_dir=train_dir,
+        config=config,
+        sha=sha,
+        replaced=replaced,
+    )
     manifest = {
         "model_id": name,
         "stage": STAGE,

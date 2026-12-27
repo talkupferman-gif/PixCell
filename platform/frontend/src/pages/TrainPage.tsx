@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { JobStatusPanel, type JobMonitor } from "../components/JobStatusPanel";
+import { TrainComparison, type TrainSummary } from "../components/TrainComparison";
 import { api } from "../lib/api";
 
 type Model = { id: string; name: string; architecture: string; seed?: boolean; finetunable?: boolean };
@@ -22,13 +23,11 @@ type Field = {
   min?: number;
   max?: number;
 };
-type JobMonitorSummary = {
-  architecture?: string;
-  metrics?: {
-    validation?: unknown;
-    history?: unknown;
-  } & Record<string, unknown>;
-  hyperparameters?: Record<string, unknown>;
+type TrainStatus = JobMonitor & {
+  summary?: TrainSummary | null;
+  parent_name?: string | null;
+  parent_id?: string | null;
+  train_label?: string | null;
 };
 type CellSetRow = {
   id: string;
@@ -49,7 +48,8 @@ export default function TrainPage() {
   const [trainJob, setTrainJob] = useState<JobMonitor | null>(null);
   const [morphJobId, setMorphJobId] = useState("");
   const [morphJob, setMorphJob] = useState<JobMonitor | null>(null);
-  const [summary, setSummary] = useState<JobMonitorSummary | null>(null);
+  const [summary, setSummary] = useState<TrainSummary | null>(null);
+  const [parentName, setParentName] = useState("");
   const [status, setStatus] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -100,11 +100,19 @@ export default function TrainPage() {
   useEffect(() => {
     if (!trainId || summary) return;
     const poll = () => {
-      api<JobMonitor & { summary?: JobMonitorSummary | null }>(`/api/part1/train/${trainId}`)
+      api<TrainStatus>(`/api/part1/train/${trainId}`)
         .then((s) => {
           setTrainJob(s);
           setStatus(`Training ${s.status}`);
-          if (s.summary) setSummary(s.summary);
+          if (s.parent_name) setParentName(s.parent_name);
+          if (s.summary) {
+            setSummary({
+              ...s.summary,
+              parent_name: s.summary.parent_name || s.parent_name,
+              parent_id: s.summary.parent_id || s.parent_id,
+              train_label: s.summary.train_label || s.train_label || undefined,
+            });
+          }
           if (s.status === "failed" || s.status === "canceled") {
             setError(s.error || s.status);
           }
@@ -159,6 +167,7 @@ export default function TrainPage() {
       });
       setTrainId(res.id);
       setTrainJob({ id: res.id, status: res.status });
+      setParentName(parentModel?.name || "");
       setStatus(`Training job ${res.id} · ${res.status}`);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -224,7 +233,7 @@ export default function TrainPage() {
   }
 
   return (
-    <div style={{ padding: "1rem", display: "grid", gap: "1rem", maxWidth: 900 }}>
+    <div style={{ padding: "1rem", display: "grid", gap: "1rem", maxWidth: 1100 }}>
       <div>
         <Link to={`/projects/${projectId}`}>← Project</Link>
         <h2>Train models</h2>
@@ -339,24 +348,16 @@ export default function TrainPage() {
 
         {summary && (
           <div className="card" style={{ background: "var(--panel, #f6f6f6)" }}>
-            <h4>Training summary</h4>
-            <pre style={{ whiteSpace: "pre-wrap", fontSize: 12 }}>
-              {JSON.stringify(
-                {
-                  architecture: summary.architecture,
-                  metrics: summary.metrics?.validation || summary.metrics,
-                  hyperparameters: summary.hyperparameters,
-                  history: summary.metrics?.history,
-                },
-                null,
-                2,
-              )}
-            </pre>
+            <TrainComparison
+              summary={summary}
+              parentName={parentName || parentModel?.name}
+              fullRecord={summary}
+            />
             <label>
               Save as name
               <input value={saveName} onChange={(e) => setSaveName(e.target.value)} />
             </label>
-            <p className="muted">Using an existing name replaces that model’s weights in place.</p>
+            <p className="muted">Using an existing name replaces that model’s weights in place. Earlier Save records stay in the model history.</p>
             <div style={{ display: "flex", gap: "0.5rem" }}>
               <button type="button" className="primary" disabled={busy} onClick={() => void save()}>
                 Save new model

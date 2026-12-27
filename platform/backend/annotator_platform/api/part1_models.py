@@ -39,6 +39,14 @@ def list_models(stage: Literal["part1", "part2"] = "part1", db: Session = Depend
     return registry.list_models(db, stage=stage)
 
 
+@router.get("/models/part1/{model_id}/history")
+def model_history(model_id: str, db: Session = Depends(get_db)):
+    try:
+        return registry.list_model_history(db, model_id)
+    except LookupError as exc:
+        raise HTTPException(404, str(exc)) from exc
+
+
 @router.delete("/models/part1/{model_id}")
 def delete_model(
     model_id: str,

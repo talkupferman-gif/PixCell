@@ -27,6 +27,11 @@ from annotator_platform.services.part1 import registry, runs as part1_runs, trai
 from annotator_platform.services.part1.hyperparams import schema_for_family
 from annotator_platform.api.routes import authorize_request
 from annotator_platform.api.simple_flow import _tile_dict
+from annotator_platform.services.object_classes import (
+    class_from_id,
+    normalize_object_class,
+    proposal_class_from_store,
+)
 
 router = APIRouter(dependencies=[Depends(authorize_request)])
 
@@ -375,8 +380,10 @@ def tile_proposals(
     if not path or not path.is_file():
         raise HTTPException(409, "Waiting for detector results")
     with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
+        columns = {row[1] for row in conn.execute("pragma table_info(raw)")}
+        class_sql = "raw.class" if "class" in columns else "0"
         rows = conn.execute(
-            """select raw.id,raw.score,raw.x0,raw.y0,raw.x1,raw.y1
+            f"""select raw.id,raw.score,raw.x0,raw.y0,raw.x1,raw.y1,{class_sql}
             from spatial s cross join raw on raw.id=s.id where s.x0<? and s.x1>? and s.y0<? and s.y1>? and raw.score>=?
             order by raw.score desc""",
             (tile.x + tile.width, tile.x, tile.y + tile.height, tile.y, threshold),
@@ -397,7 +404,8 @@ def tile_proposals(
         )
     output = []
     owners: dict[str, dict] = {}
-    for ident, score, *box in rows:
+    for ident, score, x0, y0, x1, y1, class_id in rows:
+        box = [x0, y0, x1, y1]
         review = reviews.get(ident)
         saved = None
         if review and review.box_id:
@@ -413,6 +421,7 @@ def tile_proposals(
                 id=ident,
                 score=score,
                 xyxy=box,
+                object_class=class_from_id(class_id),
                 saved=saved,
                 owner=review.tile_id if review else None,
                 reviewed=bool(review),
@@ -425,6 +434,7 @@ class Decision(BaseModel):
     decision: Literal["accept", "reject"]
     version: int
     bounds: tuple[FiniteFloat, FiniteFloat, FiniteFloat, FiniteFloat] | None = None
+    object_class: str | None = None
 
 
 @router.post("/detection-tiles/{tile_id}/part1/runs/{run_id}/proposals/{proposal}")
@@ -450,6 +460,7 @@ def review_proposal(
             where s.id=? and s.x0<? and s.x1>? and s.y0<? and s.y1>?""",
             (proposal, tile.x + tile.width, tile.x, tile.y + tile.height, tile.y),
         ).fetchone()
+        stored_class = proposal_class_from_store(conn, proposal)
     if not row:
         raise HTTPException(404, "Proposal unavailable on this tile")
     existing = db.get(ProposalReview, (run_id, proposal))
@@ -479,6 +490,7 @@ def review_proposal(
                 source_model=cfg.get("model_name"),
                 source_model_id=cfg.get("model_id"),
                 proposal_id=proposal,
+                object_class=normalize_object_class(body.object_class or stored_class),
             )
         )
         tile.boxes_json = json.dumps(boxes)

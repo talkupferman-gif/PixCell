@@ -14,4 +14,4 @@ Each experiment note should include:
 
 Distinguish measured results from assumptions. Do not upload raw slides, unpublished measurements that should stay private, credentials, or identifiable annotator data. PixCell is a public repository. Link private cluster artifacts by path or job ID only when that path is already acceptable to publish; otherwise keep the evidence off GitHub and record a sanitized summary.
 
-No experiment files have been added yet.
+See `2026-12-31-fragment-coverage-pilot.md` for the frozen cell/fragment proposer pilot. That note is EXPERIMENT evidence for D013 and is not an accepted decision.

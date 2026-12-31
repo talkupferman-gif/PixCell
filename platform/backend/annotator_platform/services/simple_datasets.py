@@ -17,6 +17,7 @@ from annotator_platform.config import get_settings
 from annotator_platform.db.cascade import CascadeItem
 from annotator_platform.db.models import SourceStack, StackPlane
 from annotator_platform.db.simple_flow import CellSet, DetectionTile
+from annotator_platform.services.object_classes import normalize_object_class
 
 # split_basis values written to dataset.json:
 #   "donor": train and validation come from different real donors (stack setup donor IDs).
@@ -169,6 +170,7 @@ def build_detector_dataset(
                         xyxy=[x0, y0, x1, y1],
                         target_xy=[float(tx[0]), float(tx[1])],
                         grade=5,
+                        object_class=normalize_object_class(box.get("object_class")),
                     )
                 )
         if not labels["boxes"]:

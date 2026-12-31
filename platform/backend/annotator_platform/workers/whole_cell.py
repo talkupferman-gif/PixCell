@@ -56,7 +56,11 @@ class AstrocyteYOLO:
         scores = scores[keep]
         indices = nms(boxes, scores, 0.65)
         boxes = boxes[indices] * boxes.new_tensor([width, height, width, height]) / 640
-        return list(zip(boxes.cpu().tolist(), scores[indices].cpu().tolist()))
+        # Seed YOLOv5 checkpoints stay one-class; every hit is a whole-cell proposal.
+        classes = [0] * len(indices)
+        return list(
+            zip(boxes.cpu().tolist(), scores[indices].cpu().tolist(), classes)
+        )
 
     def optimizer(self, lr):
         self.model.requires_grad_(True).train()
@@ -64,10 +68,11 @@ class AstrocyteYOLO:
             [p for p in self.model.parameters() if p.requires_grad], lr=lr
         )
 
-    def train_step(self, image, xyxy, optimizer, clipped=()):
+    def train_step(self, image, xyxy, optimizer, clipped=(), classes=None):
         from PIL import Image
 
         del clipped  # YOLOv5 loss uses full contained boxes only.
+        del classes  # Seed head stays one-class; fragments still train as boxes.
         self.model.train()
         width, height = image.size
         pixels = np.array(image.convert("RGB").resize((640, 640), Image.Resampling.BILINEAR))
@@ -122,7 +127,9 @@ class UltralyticsBoxDetector:
             return []
         boxes = result.boxes.xyxy.cpu().tolist()
         scores = result.boxes.conf.cpu().tolist()
-        return list(zip(boxes, scores))
+        cls_ids = result.boxes.cls.cpu().tolist() if result.boxes.cls is not None else [0] * len(boxes)
+        mapped = [1 if int(c) == 1 else 0 for c in cls_ids]
+        return list(zip(boxes, scores, mapped))
 
     def optimizer(self, lr):
         from copy import deepcopy
@@ -133,17 +140,29 @@ class UltralyticsBoxDetector:
         from ultralytics.nn.tasks import DetectionModel, RTDETRDetectionModel
 
         network = RTDETRDetectionModel if self.kind == "rtdetr" else DetectionModel
-        self.net = network(deepcopy(source.yaml), nc=1, verbose=False)
-        self.net.nc = 1
-        self.net.names = {0: "cell"}
-        self.net.load(source)
+        try:
+            self.net = network(deepcopy(source.yaml), nc=2, verbose=False)
+            self.net.nc = 2
+            self.net.names = {0: "whole_cell", 1: "fragment"}
+            self.net.load(source)
+            self.train_nc = 2
+        except Exception:
+            self.net = network(deepcopy(source.yaml), nc=1, verbose=False)
+            self.net.nc = 1
+            self.net.names = {0: "cell"}
+            self.net.load(source)
+            self.train_nc = 1
         self.net.args = get_cfg()
         self.net.to(self.device).train()
         return torch.optim.AdamW(self.net.parameters(), lr=lr)
 
-    def train_step(self, image, xyxy, optimizer, clipped=()):
+    def train_step(self, image, xyxy, optimizer, clipped=(), classes=None):
         pixels, boxes = training_input(image, xyxy, 640, self.device)
-        batch = dict(img=pixels, bboxes=boxes, cls=boxes.new_zeros((len(boxes), 1)),
+        ids = list(classes or [0] * len(xyxy))
+        if getattr(self, "train_nc", 1) < 2:
+            ids = [0] * len(xyxy)
+        cls = boxes.new_tensor(ids, dtype=torch.float32).reshape(-1, 1)
+        batch = dict(img=pixels, bboxes=boxes, cls=cls,
                      batch_idx=boxes.new_zeros(len(boxes), dtype=torch.long))
         loss, _ = self.net.loss(batch)
         return update(loss.sum(), self.net, optimizer)
@@ -188,7 +207,10 @@ class RFDetr:
         result = self.model.predict(image.convert("RGB"), threshold=floor)
         if self.net.class_embed.weight.shape[0] == 2:
             result = result[result.class_id == 1]
-        return list(zip(result.xyxy.tolist(), result.confidence.tolist()))
+            classes = [0] * len(result.xyxy)
+        else:
+            classes = [1 if int(c) == 1 else 0 for c in result.class_id.tolist()]
+        return list(zip(result.xyxy.tolist(), result.confidence.tolist(), classes))
 
     def optimizer(self, lr):
         from rfdetr.models import build_criterion_and_postprocessors
@@ -201,8 +223,9 @@ class RFDetr:
         self.net.train()
         return torch.optim.AdamW(self.net.parameters(), lr=lr)
 
-    def train_step(self, image, xyxy, optimizer, clipped=()):
+    def train_step(self, image, xyxy, optimizer, clipped=(), classes=None):
         from torchvision.transforms.functional import normalize
+        del classes
 
         pixels, boxes = training_input(image, xyxy, self.model.model.resolution, self.device)
         pixels = normalize(pixels, self.model.means, self.model.stds)

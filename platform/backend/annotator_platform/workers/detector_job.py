@@ -44,11 +44,13 @@ def planned_windows(snapshot, split):
 
 
 def reviewed_windows(tile):
+    classes = list(tile.get("classes") or [])
     for window in windows(tile["rect"]):
         x, y, w, h = window
         labels = []
+        label_classes = []
         clipped = []
-        for a, b, c, d in tile["boxes"]:
+        for index, (a, b, c, d) in enumerate(tile["boxes"]):
             if a < x + w and b < y + h and c > x and d > y:
                 if a < x or b < y or c > x + w or d > y + h:
                     clipped.append(
@@ -56,7 +58,8 @@ def reviewed_windows(tile):
                     )
                     continue
                 labels.append([a - x, b - y, c - x, d - y])
-        yield window, labels, clipped
+                label_classes.append(int(classes[index]) if index < len(classes) else 0)
+        yield window, labels, clipped, label_classes
 
 
 def load_family(family, runtime, checkpoint):
@@ -178,7 +181,7 @@ def run(directory):
                 if tile["split"] != "train":
                     continue
                 with openslide.OpenSlide(tile["slide"]) as slide:
-                    for window, labels, clipped in reviewed_windows(tile):
+                    for window, labels, clipped, label_classes in reviewed_windows(tile):
                         seen += 1
                         if family in WHOLE_CELL and clipped:
                             write_progress(
@@ -194,6 +197,7 @@ def run(directory):
                             continue
                         patch = slide_window(slide, window)
                         use_labels = labels
+                        use_classes = label_classes
                         if augment and config.get("augment_flip", True) and (epoch + count) % 2:
                             # Horizontal flip of patch + boxes
                             import numpy as np
@@ -212,7 +216,7 @@ def run(directory):
                                 except Exception:
                                     patch = arr
                         loss = detector.train_step(
-                            patch, use_labels, optimizer, clipped
+                            patch, use_labels, optimizer, clipped, use_classes
                         )
                         count += 1
                         positives += len(labels)

@@ -12,6 +12,7 @@ export type Overlay = {
   proposal: number;
   reviewed: boolean;
   owner: string | null;
+  object_class?: string;
 };
 
 type Model = { id: string; name: string; seed?: boolean };
@@ -178,7 +179,8 @@ export function Part1TileModels({
               reviewed: false,
               owner: r.owner,
               score: r.score,
-              color: PROPOSAL_COLOR,
+              color: r.object_class === "fragment" ? "#d97706" : PROPOSAL_COLOR,
+              object_class: r.object_class === "fragment" ? "fragment" : "whole_cell",
             })),
         );
       })

@@ -27,11 +27,16 @@ from annotator_platform.db.models import (
 )
 from annotator_platform.db.session import get_db
 from annotator_platform.db.simple_flow import DetectionTile, ProposalReview
+from annotator_platform.services.part1.train import quality_zero_box_ids
 from annotator_platform.services.auth import get_current_user
 from annotator_platform.services import detector_results as results
 from annotator_platform.services.jobs import ACTIVE_JOB_STATUSES, create_and_submit_job, refresh_job_status
 from .routes import authorize_request
 from .simple_flow import _tile_dict
+from annotator_platform.services.object_classes import (
+    normalize_object_class,
+    proposal_class_from_store,
+)
 
 from annotator_platform.services.detector_catalog import (
     ALL_FAMILIES,
@@ -649,6 +654,7 @@ class Decision(BaseModel):
     version: int
     # Optional edited box; the proposal's own box is used when omitted. No soma point is needed.
     bounds: tuple[FiniteFloat, FiniteFloat, FiniteFloat, FiniteFloat] | None = None
+    object_class: str | None = None
 
 
 @router.post("/detection-tiles/{tile_id}/detector-runs/{job_id}/{proposal}")
@@ -666,6 +672,7 @@ def review(
             where s.id=? and s.x0<? and s.x1>? and s.y0<? and s.y1>?""",
             (proposal, tile.x + tile.width, tile.x, tile.y + tile.height, tile.y),
         ).fetchone()
+        stored_class = proposal_class_from_store(conn, proposal)
     if not row:
         raise HTTPException(404, "Proposal unavailable on this tile")
     existing = db.get(ProposalReview, (job_id, proposal))
@@ -699,6 +706,7 @@ def review(
                 source_run=job_id,
                 source_model=json.loads(db.get(Job, job_id).config_json).get("model_name") or "Model",
                 proposal_id=proposal,
+                object_class=normalize_object_class(body.object_class or stored_class),
             )
         )
     changed = db.execute(
@@ -742,6 +750,7 @@ def freeze_tiles(db, project_id, tile_ids):
     snapshot = []
     splits = {}
     slide_assignments = {}
+    skip_ids = quality_zero_box_ids(db, project_id)
     for ident in sorted(set(tile_ids)):
         t = db.get(DetectionTile, ident)
         if (
@@ -788,7 +797,8 @@ def freeze_tiles(db, project_id, tile_ids):
                     and c > t.x
                     and d > t.y
                 ):
-                    boxes[box["id"]] = box["xyxy"]
+                    boxes[box["id"]] = box
+        packed = [row for row in boxes.values() if row.get("id") not in skip_ids]
         snapshot.append(
             dict(
                 tile_id=t.id,
@@ -797,7 +807,11 @@ def freeze_tiles(db, project_id, tile_ids):
                 donor=donor,
                 split=split,
                 slide=slide,
-                boxes=list(boxes.values()),
+                boxes=[row["xyxy"] for row in packed],
+                classes=[
+                    1 if str(row.get("object_class") or "") == "fragment" else 0
+                    for row in packed
+                ],
             )
         )
     if not any(t["boxes"] and t["split"] == "train" for t in snapshot):

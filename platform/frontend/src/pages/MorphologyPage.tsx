@@ -23,7 +23,16 @@ type CellSet = {
   masks?: Record<string, boolean>;
   has_mask?: boolean;
   quality_rating?: number | null;
+  object_class?: "whole_cell" | "fragment";
   updated_at?: string;
+};
+
+type Coverage = {
+  whole_cell_count: number;
+  fragment_count: number;
+  whole_cell_mask_area_px: number;
+  fragment_mask_area_px: number;
+  total_mask_area_px: number;
 };
 
 /**
@@ -78,10 +87,13 @@ export default function MorphologyPage() {
   const [maskUrl, setMaskUrl] = useState("");
   const [maskRev, setMaskRev] = useState(0);
   const [showMask, setShowMask] = useState(true);
+  const [coverage, setCoverage] = useState<Coverage | null>(null);
 
   async function refreshList() {
     const rows = await api<CellSet[]>(`/api/projects/${projectId}/cell-sets`);
     setCells(rows);
+    const summary = await api<Coverage>(`/api/projects/${projectId}/coverage`);
+    setCoverage(summary);
   }
 
   useEffect(() => {
@@ -315,6 +327,7 @@ export default function MorphologyPage() {
           {cell.stack_name && <span className="stack-context" tabIndex={0} title={cell.stack_name}>{cell.stack_name}</span>}
           {cell.tile_xy && <span>Tile {cell.tile_xy.join(",")}</span>}
           <strong>{cell.label || cell.id.slice(0, 8)}</strong>
+          <span className="muted">{cell.object_class === "fragment" ? "Fragment" : "Whole cell"}</span>
           <span className="muted">
             {size}px · plane {planeKey}
           </span>
@@ -382,7 +395,11 @@ export default function MorphologyPage() {
                 type="button"
                 className={cell.quality_rating === n ? "active" : ""}
                 disabled={busy}
-                title={`Rate mask quality ${n}/5`}
+                title={
+                  cell.object_class === "fragment"
+                    ? `Rate fragment mask quality ${n}/5`
+                    : `Rate whole-cell mask quality ${n}/5`
+                }
                 onClick={() => setQuality(n)}
               >
                 {n}
@@ -436,6 +453,15 @@ export default function MorphologyPage() {
       </div>
       {error && <div className="status-pill bad">{error}</div>}
       {status && <div className="status-pill ok">{status}</div>}
+      {coverage && (
+        <p className="help">
+          Whole cells: {coverage.whole_cell_count}. Fragments: {coverage.fragment_count}.
+          Masked area: {coverage.total_mask_area_px.toLocaleString()} px²
+          ({coverage.whole_cell_mask_area_px.toLocaleString()} whole-cell,{" "}
+          {coverage.fragment_mask_area_px.toLocaleString()} fragment).
+          Fragment counts stay separate from the whole-cell count.
+        </p>
+      )}
 
       <details className="project-tools guest-hidden"><summary>Import cell folder</summary><form className="create-form" onSubmit={doImport}>
         
@@ -477,7 +503,7 @@ export default function MorphologyPage() {
                             className={done ? "completed-cell" : ""}
                             onClick={() => setActiveId(c.id)}
                           >
-                            {c.label || c.id} · {c.plane_count} planes
+                            {c.label || c.id} · {c.object_class === "fragment" ? "fragment" : "whole cell"} · {c.plane_count} planes
                             {(c.has_mask || Object.values(c.masks || {}).some(Boolean)) && " · mask"}
                             {c.quality_rating != null && " · Q" + c.quality_rating}
                             {done && " · ✓ Complete"}

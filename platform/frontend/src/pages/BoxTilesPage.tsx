@@ -8,7 +8,15 @@ import { COMMITTED, PROPOSAL_COLOR, Sourced, sourceColors, sourceLabel } from ".
 
 import { EditorTools, useHistory, useRuler, useEditorKeys } from "../components/EditorTools";
 
-type Box = Sourced & { id: string; xyxy: number[]; target_xy?: number[]; deleted?: boolean };
+type ObjectClass = "whole_cell" | "fragment";
+type Box = Sourced & {
+  id: string;
+  xyxy: number[];
+  target_xy?: number[];
+  deleted?: boolean;
+  object_class?: ObjectClass;
+};
+type StainProposal = { xyxy: number[]; object_class: ObjectClass; area_px: number; score: number };
 type NeighborBox = Box & { owner: string };
 type Tile = {
   id: string;
@@ -54,6 +62,9 @@ export default function BoxTilesPage() {
   const [reviewing, setReviewing] = useState<Overlay | null>(null);
   const [online, setOnline] = useState(true);
   const [settingsReady, setSettingsReady] = useState(false);
+  const [drawClass, setDrawClass] = useState<ObjectClass>("whole_cell");
+  const [stainProposals, setStainProposals] = useState<StainProposal[]>([]);
+  const [stainIndex, setStainIndex] = useState<number | null>(null);
 
   useEffect(() => {
     const sync = () => setOnline(navigator.onLine);
@@ -98,6 +109,8 @@ export default function BoxTilesPage() {
 
   useEffect(() => {
     setProposals([]);
+    setStainProposals([]);
+    setStainIndex(null);
     setNeighbors([]);
     setReviewing(null);
     setStatus("");
@@ -227,7 +240,7 @@ export default function BoxTilesPage() {
     return boxes.map((b) => ({
       id: b.id,
       xyxy: [b.xyxy[0] + tile.x, b.xyxy[1] + tile.y, b.xyxy[2] + tile.x, b.xyxy[3] + tile.y],
-      color: colors[sourceLabel(b, runNames)],
+      color: b.object_class === "fragment" ? "#d97706" : colors[sourceLabel(b, runNames)],
     }));
   }, [boxes, tile, colors, runNames]);
 
@@ -243,9 +256,17 @@ export default function BoxTilesPage() {
     [proposals, neighbors, colors, runNames],
   );
   const proposal = overlays.find((p) => p.id === selected);
+  const stainOverlays = useMemo(() => {
+    if (!tile) return [];
+    return stainProposals.map((p, i) => ({
+      id: "stain/" + i,
+      xyxy: [p.xyxy[0] + tile.x, p.xyxy[1] + tile.y, p.xyxy[2] + tile.x, p.xyxy[3] + tile.y],
+      color: p.object_class === "fragment" ? "#d97706" : "#7c3aed",
+    }));
+  }, [stainProposals, tile]);
   const canvasHits = useMemo(
-    () => [...proposals, ...canvasBoxes, ...overlays.filter((row) => row.reviewed)],
-    [proposals, canvasBoxes, overlays],
+    () => [...stainOverlays, ...proposals, ...canvasBoxes, ...overlays.filter((row) => row.reviewed)],
+    [stainOverlays, proposals, canvasBoxes, overlays],
   );
 
   async function saveBoxes(next: Box[], version: number, direction?: "undo" | "redo") {
@@ -292,7 +313,7 @@ export default function BoxTilesPage() {
       const id = editBox || uid();
       const next = editBox
         ? boxes.map((b) => (b.id === editBox ? { ...b, xyxy: localRect, deleted: false } : b))
-        : [...boxes, { id, xyxy: localRect }];
+        : [...boxes, { id, xyxy: localRect, object_class: drawClass }];
       const saved = await saveBoxes(next, tile.version);
       setSelected(id);
       setEditBox("");
@@ -349,7 +370,15 @@ export default function BoxTilesPage() {
     }
     const result = await api<{ tile: Tile }>(
       `/api/detection-tiles/${tile.id}/part1/runs/${p.run}/proposals/${p.proposal}`,
-      { method: "POST", body: JSON.stringify({ decision, bounds, version: tile.version }) },
+      {
+        method: "POST",
+        body: JSON.stringify({
+          decision,
+          bounds,
+          version: tile.version,
+          object_class: p.object_class || drawClass,
+        }),
+      },
     );
     setTile(result.tile);
     setBoxes(result.tile.boxes.filter((b: Box) => !b.deleted));
@@ -416,6 +445,64 @@ export default function BoxTilesPage() {
     const saved = await api<Tile>(`/api/detection-tiles/${tile.id}/reopen`, { method: "POST" });
     setTile(saved);
     setTiles((prev) => prev.map((t) => (t.id === saved.id ? saved : t)));
+  }
+
+  async function proposeStain() {
+    if (!tile || tile.complete || busy) return;
+    setBusy(true);
+    setError("");
+    try {
+      const res = await api<{ proposals: StainProposal[]; whole_cell: number; fragment: number }>(
+        `/api/detection-tiles/${tile.id}/propose-stain`,
+        { method: "POST" },
+      );
+      setStainProposals(res.proposals || []);
+      setStainIndex(null);
+      setStatus(
+        `Stain proposer: ${res.whole_cell} whole-cell and ${res.fragment} fragment proposals. Review before accepting.`,
+      );
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function acceptStain(index: number, objectClass: ObjectClass) {
+    if (!tile || tile.complete || busy) return;
+    const proposal = stainProposals[index];
+    if (!proposal) return;
+    try {
+      setBusy(true);
+      const id = uid();
+      const next = [
+        ...boxes,
+        { id, xyxy: proposal.xyxy, object_class: objectClass },
+      ];
+      await saveBoxes(next, tile.version);
+      setStainProposals((prev) => prev.filter((_, i) => i !== index));
+      setStainIndex(null);
+      setSelected(id);
+      setStatus(objectClass === "fragment" ? "Fragment saved" : "Whole cell saved");
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function setSelectedClass(objectClass: ObjectClass) {
+    if (!tile || !selectedBox || tile.complete || busy) return;
+    try {
+      setBusy(true);
+      const next = boxes.map((b) => (b.id === selectedBox.id ? { ...b, object_class: objectClass } : b));
+      await saveBoxes(next, tile.version);
+      setStatus(objectClass === "fragment" ? "Marked as fragment" : "Marked as whole cell");
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
   }
 
   if (!stack) return <p style={{ padding: "1rem" }}>{error || "Loading…"} {error && <Link to="/">Back to projects</Link>}</p>;
@@ -488,6 +575,31 @@ export default function BoxTilesPage() {
               onNotify={setStatus}
               toolbarExtra={
                 <>
+                  <button
+                    type="button"
+                    className={drawClass === "whole_cell" ? "active" : ""}
+                    disabled={busy || tile.complete}
+                    onClick={() => setDrawClass("whole_cell")}
+                  >
+                    Whole cell
+                  </button>
+                  <button
+                    type="button"
+                    className={drawClass === "fragment" ? "active" : ""}
+                    disabled={busy || tile.complete}
+                    onClick={() => setDrawClass("fragment")}
+                  >
+                    Fragment
+                  </button>
+                  <button type="button" disabled={busy || tile.complete} onClick={() => void proposeStain()}>
+                    Propose from stain
+                  </button>
+                  <button type="button" disabled={!selectedBox || busy || tile.complete} onClick={() => void setSelectedClass("whole_cell")}>
+                    Mark whole cell
+                  </button>
+                  <button type="button" disabled={!selectedBox || busy || tile.complete} onClick={() => void setSelectedClass("fragment")}>
+                    Mark fragment
+                  </button>
                   <button type="button" disabled={!selectedBox || busy || tile.complete} onClick={() => void deleteSelected(selected)}>
                     Delete
                   </button>
@@ -525,6 +637,11 @@ export default function BoxTilesPage() {
               <span key={label}><i className="swatch" style={{ borderColor: colors[label] }} /> {label} ({n})</span>
             )) : <span className="muted">No boxes on this tile yet</span>}
             {proposals.length > 0 && <span><i className="swatch" style={{ borderColor: PROPOSAL_COLOR }} /> Not committed yet ({proposals.length})</span>}
+            {stainProposals.length > 0 && <span><i className="swatch" style={{ borderColor: "#7c3aed" }} /> Stain proposals ({stainProposals.length})</span>}
+            <span className="muted">
+              {boxes.filter((b) => b.object_class !== "fragment").length} whole cells ·{" "}
+              {boxes.filter((b) => b.object_class === "fragment").length} fragments
+            </span>
             {neighbors.length > 0 && <span className="muted">Boxes reaching in from neighbouring tiles use the same colours.</span>}
           </div>
           {proposal && !proposal.id.startsWith("error/") && <div>{proposal.run && Number.isFinite(proposal.score) && `Confidence ${proposal.score.toFixed(3)}`} {proposal.reviewed ?
@@ -535,6 +652,14 @@ export default function BoxTilesPage() {
             <button disabled={busy} onClick={()=>void acceptProposal(proposal)}>Accept</button>
             <button disabled={busy} onClick={()=>{setReviewing(proposal);setEditBox("");ruler.deactivate();setTool("select");}}>Redraw and accept</button>
             <button disabled={busy} onClick={()=>decide(proposal,"reject").catch(e=>setError(reviewError(e)))}>Reject</button></>}</div>}
+          {stainIndex != null && stainProposals[stainIndex] && !tile.complete && (
+            <div>
+              Stain proposal ({stainProposals[stainIndex].object_class === "fragment" ? "fragment" : "whole cell"})
+              <button disabled={busy} onClick={() => void acceptStain(stainIndex, "whole_cell")}>Accept as whole cell</button>
+              <button disabled={busy} onClick={() => void acceptStain(stainIndex, "fragment")}>Accept as fragment</button>
+              <button disabled={busy} onClick={() => { setStainProposals((prev) => prev.filter((_, i) => i !== stainIndex)); setStainIndex(null); }}>Reject</button>
+            </div>
+          )}
         </aside>
 
         <div className="cascade-main">
@@ -572,11 +697,18 @@ export default function BoxTilesPage() {
               }}
               onBoxSelect={(id) => {
                 if (id === "draft") return;
+                if (id.startsWith("stain/")) {
+                  setStainIndex(Number(id.slice(6)));
+                  setSelected("");
+                  return;
+                }
+                setStainIndex(null);
                 setSelected(id);
                 setReviewing(null);
                 setTool("select");
               }}
               onBoxChange={(id, bounds) => {
+                if (id.startsWith("stain/")) return;
                 const p=overlays.find(row=>row.id===id);
                 if(p){if(!p.reviewed){void acceptProposal(p,bounds);}return;}
                 if (id === "draft") return;

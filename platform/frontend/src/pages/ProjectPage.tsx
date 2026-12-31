@@ -170,8 +170,8 @@ export default function ProjectPage() {
       <Link to={home + "/jobs"}>Jobs</Link>
     </div>
     <div className="workflow-choices">
-      <Link to={boxes}><strong>Annotate Boxes (Model 1)</strong><span>Find cells and review bounding boxes on slide tiles.</span></Link>
-      <Link to={home+"/morphology"}><strong>Annotate Morphology (Model 2)</strong><span>Trace cell shapes in reviewed cell crops.</span></Link>
+      <Link to={boxes}><strong>Annotate Boxes (Model 1)</strong><span>Find whole cells and fragments, then review bounding boxes on slide tiles.</span></Link>
+      <Link to={home+"/morphology"}><strong>Annotate Morphology (Model 2)</strong><span>Trace masks in reviewed whole-cell and fragment crops.</span></Link>
     </div><details className="project-tools guest-hidden"><summary>Project tools</summary>
       <details><summary>Manage stacks</summary>{stackList(true)}<Link to={home+"?view=add"}>Add stack</Link>
       {project.can_manage_stacks && (

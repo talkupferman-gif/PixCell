@@ -37,11 +37,12 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import IntegrityError
 
 from annotator_platform.db.simple_flow import DetectionTile, ProposalReview
+from annotator_platform.services.object_classes import class_from_id
 
 DUPLICATE_IOU = 0.5
 CHUNK = 500
 MIN_SCORE = 0.05  # the lowest confidence the panel can ask for
-INDEX_VERSION = 1
+INDEX_VERSION = 2
 
 
 class StaleTile(Exception):
@@ -176,10 +177,12 @@ def build_index(source: Path, dest: Path, tiles) -> None:
     owners = TileIndex(tiles)
     try:
         with closing(_connect(source)) as src, closing(sqlite3.connect(tmp)) as out:
-            out.execute("create table p(id integer primary key, score real, x0 real, y0 real, x1 real, y1 real, owner text)")
+            out.execute("create table p(id integer primary key, score real, x0 real, y0 real, x1 real, y1 real, owner text, class integer default 0)")
             out.execute("create table meta(key text primary key, value text)")
+            columns = {row[1] for row in src.execute("pragma table_info(raw)")}
+            class_sql = "raw.class" if "class" in columns else "0"
             cursor = src.execute(
-                """select raw.id,raw.score,raw.x0,raw.y0,raw.x1,raw.y1
+                f"""select raw.id,raw.score,raw.x0,raw.y0,raw.x1,raw.y1,{class_sql}
                 from spatial s cross join raw on raw.id=s.id where raw.score>=?""",
                 (MIN_SCORE,),
             )
@@ -188,11 +191,11 @@ def build_index(source: Path, dest: Path, tiles) -> None:
                 if not rows:
                     break
                 keep = []
-                for ident, score, x0, y0, x1, y1 in rows:
+                for ident, score, x0, y0, x1, y1, class_id in rows:
                     owner = owners.owner((x0, y0, x1, y1))
                     if owner is not None:
-                        keep.append((ident, score, x0, y0, x1, y1, owner))
-                out.executemany("insert into p values(?,?,?,?,?,?,?)", keep)
+                        keep.append((ident, score, x0, y0, x1, y1, owner, int(class_id or 0)))
+                out.executemany("insert into p values(?,?,?,?,?,?,?,?)", keep)
             out.execute("create index p_owner_score on p(owner, score)")
             out.execute("create index p_score on p(score)")
             out.execute("insert into meta values('source', ?)", (_signature(source),))
@@ -247,15 +250,17 @@ def reviewed_ids(db, job_id: str) -> set[int]:
     return set(db.scalars(select(ProposalReview.proposal).where(ProposalReview.job_id == job_id)))
 
 
-def read_proposals(conn, threshold: float, owner: str | None = None) -> list[tuple[int, float, list[float]]]:
+def read_proposals(conn, threshold: float, owner: str | None = None) -> list[tuple[int, float, list[float], int]]:
     """Proposals at or above the threshold, highest score first, optionally for one owner tile."""
-    query = "select id,score,x0,y0,x1,y1 from p where score>=?"
+    columns = {row[1] for row in conn.execute("pragma table_info(p)")}
+    class_sql = "class" if "class" in columns else "0"
+    query = f"select id,score,x0,y0,x1,y1,{class_sql} from p where score>=?"
     args: list = [threshold]
     if owner is not None:
         query += " and owner=?"
         args.append(owner)
     rows = conn.execute(query + " order by score desc, id", args).fetchall()
-    return [(r[0], r[1], [float(v) for v in r[2:]]) for r in rows]
+    return [(r[0], r[1], [float(v) for v in r[2:6]], int(r[6] or 0)) for r in rows]
 
 
 def pending_for_owner(done: set[int], conn, threshold: float, owner: str):
@@ -410,7 +415,7 @@ def _stage_tile(db, job_id, tile_id, conn, threshold, done, result, expected_ver
     existing = [b["xyxy"] for b in boxes if not b.get("deleted")] + _neighbor_boxes(db, tile)
     duplicate = duplicate_mask([p[2] for p in proposals], existing)
     reviews, added, duplicates = [], 0, 0
-    for (proposal, _score, xyxy), is_duplicate in zip(proposals, duplicate):
+    for (proposal, _score, xyxy, class_id), is_duplicate in zip(proposals, duplicate):
         if is_duplicate:
             reviews.append(dict(job_id=job_id, proposal=proposal, tile_id=tile_id, box_id=None))
             duplicates += 1
@@ -425,6 +430,7 @@ def _stage_tile(db, job_id, tile_id, conn, threshold, done, result, expected_ver
                 source_run=job_id,
                 **({"source_model": label} if label else {}),
                 proposal_id=proposal,
+                object_class=class_from_id(class_id),
             )
         )
         reviews.append(dict(job_id=job_id, proposal=proposal, tile_id=tile_id, box_id=ident))
@@ -455,7 +461,7 @@ def discard(db, job_id, cfg, index, threshold, only_tile=None) -> dict:
         for tile_id in owners_with_pending(conn, threshold, only_tile):
             rows = [
                 dict(job_id=job_id, proposal=proposal, tile_id=tile_id, box_id=None)
-                for proposal, _score, _xyxy in pending_for_owner(done, conn, threshold, tile_id)
+                for proposal, *_rest in pending_for_owner(done, conn, threshold, tile_id)
             ]
             for start in range(0, len(rows), CHUNK):
                 db.execute(sqlite_insert(ProposalReview).on_conflict_do_nothing(), rows[start : start + CHUNK])

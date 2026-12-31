@@ -62,7 +62,7 @@ def infer(slide, detector, tiles, path, progress_cb=None):
 
     with closing(sqlite3.connect(path)) as db:
         db.executescript("""
-            CREATE TABLE IF NOT EXISTS raw(id INTEGER PRIMARY KEY, window TEXT, x0,y0,x1,y1,score REAL);
+            CREATE TABLE IF NOT EXISTS raw(id INTEGER PRIMARY KEY, window TEXT, x0,y0,x1,y1,score REAL, class INTEGER DEFAULT 0);
             CREATE INDEX IF NOT EXISTS ranked ON raw(score DESC,id);
             CREATE TABLE IF NOT EXISTS processed(window TEXT PRIMARY KEY);
             CREATE TABLE IF NOT EXISTS completed(tile TEXT PRIMARY KEY);
@@ -90,12 +90,20 @@ def infer(slide, detector, tiles, path, progress_cb=None):
                     continue
                 proposals = detector.predict(slide_window(slide, window))
                 with db:
-                    for box, score in proposals:
+                    columns = {row[1] for row in db.execute("pragma table_info(raw)")}
+                    if "class" not in columns:
+                        db.execute("alter table raw add column class integer default 0")
+                    for item in proposals:
+                        if len(item) == 3:
+                            box, score, ident = item
+                        else:
+                            box, score = item
+                            ident = 0
                         native = native_box(box, window)
                         if native:
                             db.execute(
-                                "insert into raw(window,x0,y0,x1,y1,score) values(?,?,?,?,?,?)",
-                                (key, *native, score),
+                                "insert into raw(window,x0,y0,x1,y1,score,class) values(?,?,?,?,?,?,?)",
+                                (key, *native, score, int(ident or 0)),
                             )
                     db.execute("insert into processed values(?)", (key,))
                 done += 1

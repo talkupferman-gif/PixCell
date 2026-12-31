@@ -16,7 +16,8 @@ from sqlalchemy.orm import Session
 from annotator_platform.config import get_settings
 from annotator_platform.db.cascade import CascadeItem
 from annotator_platform.db.models import Job, JobStatus, SourceStack, StackPlane, User
-from annotator_platform.db.simple_flow import DetectionTile
+from annotator_platform.db.simple_flow import CellSet, DetectionTile
+from annotator_platform.services.object_classes import skip_quality_zero
 from annotator_platform.services.job_monitor import monitor_fields
 from annotator_platform.services.jobs import create_and_submit_job, refresh_job_status
 from annotator_platform.services.part1 import registry
@@ -80,12 +81,27 @@ def complete_tiles(db: Session, project_id: str) -> list[dict[str, Any]]:
     return rows
 
 
+def quality_zero_box_ids(db: Session, project_id: str | None = None) -> set[str]:
+    skip: set[str] = set()
+    query = select(CellSet)
+    if project_id:
+        query = query.where(CellSet.project_id == project_id)
+    for row in db.scalars(query):
+        meta = json.loads(row.meta_json or "{}")
+        if skip_quality_zero(meta.get("quality_rating")):
+            box_id = (meta.get("source") or {}).get("box_id")
+            if box_id:
+                skip.add(str(box_id))
+    return skip
+
+
 def freeze_tiles(db: Session, project_id: str, tile_ids: list[str], *, val_fraction: float, seed: int) -> list[dict]:
     """Build a training snapshot. Prefer donor splits; else seeded tile-level split."""
     import random
 
     rng = random.Random(seed)
     snapshot = []
+    skip_ids = quality_zero_box_ids(db, project_id)
     donors: dict[str, str] = {}
     slide_assignments: dict[str, tuple[str, str]] = {}
     has_donor_meta = False
@@ -137,7 +153,8 @@ def freeze_tiles(db: Session, project_id: str, tile_ids: list[str], *, val_fract
                     and c > t.x
                     and d > t.y
                 ):
-                    boxes[box["id"]] = box["xyxy"]
+                    boxes[box["id"]] = box
+        packed = [row for row in boxes.values() if row.get("id") not in skip_ids]
         snapshot.append(
             dict(
                 tile_id=t.id,
@@ -146,7 +163,11 @@ def freeze_tiles(db: Session, project_id: str, tile_ids: list[str], *, val_fract
                 donor=donor,
                 split=split if has_donor_meta else "pending",
                 slide=slide,
-                boxes=list(boxes.values()),
+                boxes=[row["xyxy"] for row in packed],
+                classes=[
+                    1 if str(row.get("object_class") or "") == "fragment" else 0
+                    for row in packed
+                ],
             )
         )
 

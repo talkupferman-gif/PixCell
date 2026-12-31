@@ -10,6 +10,8 @@ import io
 import json
 import math
 import uuid
+
+import numpy as np
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal
@@ -42,7 +44,9 @@ from annotator_platform.services.simple_datasets import (
     build_detector_dataset,
     build_segmenter_dataset,
 )
+from annotator_platform.services.object_classes import normalize_object_class
 from annotator_platform.services.slides import get_slide_service
+from annotator_platform.services.stain_proposer import propose_from_image
 
 from .routes import authorize_request
 
@@ -84,6 +88,7 @@ def _tile_dict(tile: DetectionTile) -> dict[str, Any]:
                 **box,
                 "xyxy": [x0 - tile.x, y0 - tile.y, x1 - tile.x, y1 - tile.y],
                 "target_xy": [tx - tile.x, ty - tile.y],
+                "object_class": normalize_object_class(box.get("object_class")),
             }
         )
     return dict(
@@ -126,6 +131,7 @@ def _cell_dict(cell: CellSet) -> dict[str, Any]:
         label=cell.label,
         planes=list((meta.get("planes") or {}).keys()),
         quality_rating=rating,
+        object_class=normalize_object_class(meta.get("object_class")),
         created_at=cell.created_at.isoformat() if cell.created_at else None,
         updated_at=cell.updated_at.isoformat() if cell.updated_at else None,
     )
@@ -241,11 +247,49 @@ def tile_image(
     return Response(content=data, media_type="image/jpeg")
 
 
+@router.post("/detection-tiles/{tile_id}/propose-stain")
+def propose_stain(
+    tile_id: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Run the frozen DAB proposer on one tile. Results are unreviewed proposals."""
+    tile = db.get(DetectionTile, tile_id)
+    if not tile:
+        raise HTTPException(404)
+    _membership_stack(db, tile.stack_id, user)
+    if tile.complete:
+        raise HTTPException(409, "Tile is complete; reopen it before proposing objects")
+    plane = db.get(StackPlane, tile.plane_id)
+    if not plane or not plane.absolute_path:
+        raise HTTPException(404, "Plane path missing")
+    service = get_slide_service()
+    data = service.read_tile(
+        Path(plane.absolute_path),
+        0,
+        tile.x,
+        tile.y,
+        tile.width,
+        tile.height,
+        "png",
+    )
+    image = Image.open(io.BytesIO(data)).convert("RGB")
+    proposals = propose_from_image(image)
+    return dict(
+        tile_id=tile.id,
+        proposer="frozen-dab-connected-components",
+        proposals=proposals,
+        whole_cell=sum(1 for row in proposals if row["object_class"] == "whole_cell"),
+        fragment=sum(1 for row in proposals if row["object_class"] == "fragment"),
+    )
+
+
 class BoxIn(BaseModel):
     id: str | None = None
     xyxy: list[float] = Field(min_length=4, max_length=4)
     target_xy: list[float] | None = None
     deleted: bool = False
+    object_class: str | None = None
 
 
 class BoxesPut(BaseModel):
@@ -285,12 +329,14 @@ def put_boxes(
             math.isclose(float(a), float(b), abs_tol=1e-6) for a, b in zip(previous["xyxy"], (nx0, ny0, nx1, ny1))
         ):
             target = [float(previous["target_xy"][0]), float(previous["target_xy"][1])]
+        previous_class = (previous or {}).get("object_class")
         cleaned.append(
             dict(
                 id=box.id or uuid.uuid4().hex,
                 xyxy=[nx0, ny0, nx1, ny1],
                 target_xy=[float(target[0]), float(target[1])],
                 deleted=bool(box.deleted),
+                object_class=normalize_object_class(box.object_class or previous_class),
                 **{key: originals[box.id][key] for key in ("source_run", "source_model", "proposal_id")
                    if key in originals.get(box.id, {})},
             )
@@ -445,6 +491,63 @@ def list_cell_sets(
             }
         )
     return result
+
+
+def _mask_area_px(cell: CellSet) -> int:
+    meta = json.loads(cell.meta_json or "{}")
+    folder = Path(cell.path)
+    total = 0
+    keys = list((meta.get("planes") or {}).keys()) or ["000"]
+    current = meta.get("current_mask") or {}
+    for key in keys:
+        name = current.get(key) or f"{key}.png"
+        path = folder / "mask" / Path(str(name)).name
+        if not path.is_file():
+            path = folder / "mask" / f"{key}.png"
+        if not path.is_file():
+            continue
+        with Image.open(path) as mask:
+            arr = np.asarray(mask.convert("L"))
+        total += int((arr > 0).sum())
+    return total
+
+
+@router.get("/projects/{project_id}/coverage")
+def project_coverage(
+    project_id: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user),
+):
+    """Separate whole-cell, fragment, and stained-area coverage. Not a cell count."""
+    _membership_project(db, project_id, user)
+    rows = db.scalars(select(CellSet).where(CellSet.project_id == project_id)).all()
+    summary = {
+        "whole_cell_count": 0,
+        "fragment_count": 0,
+        "whole_cell_mask_area_px": 0,
+        "fragment_mask_area_px": 0,
+        "graded_whole_cells": 0,
+        "graded_fragments": 0,
+    }
+    for row in rows:
+        meta = json.loads(row.meta_json or "{}")
+        kind = normalize_object_class(meta.get("object_class"))
+        area = _mask_area_px(row)
+        rating = meta.get("quality_rating")
+        if kind == "fragment":
+            summary["fragment_count"] += 1
+            summary["fragment_mask_area_px"] += area
+            if rating is not None:
+                summary["graded_fragments"] += 1
+        else:
+            summary["whole_cell_count"] += 1
+            summary["whole_cell_mask_area_px"] += area
+            if rating is not None:
+                summary["graded_whole_cells"] += 1
+    summary["total_mask_area_px"] = (
+        summary["whole_cell_mask_area_px"] + summary["fragment_mask_area_px"]
+    )
+    return summary
 
 
 class ImportCellSet(BaseModel):

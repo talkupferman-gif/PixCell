@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from annotator_platform.config import get_settings
 from annotator_platform.db.models import SourceStack, StackPlane
 from annotator_platform.db.simple_flow import CellSet, DetectionTile
+from annotator_platform.services.object_classes import normalize_object_class
 from annotator_platform.services.slides import get_slide_service
 
 DEFAULT_CROP_SIZE = 256
@@ -245,6 +246,10 @@ def _write_cell_folder(
         "mask_sequence": old_meta.get("mask_sequence", {}),
         "source": source,
         "label": label,
+        "object_class": normalize_object_class(
+            source.get("object_class") or old_meta.get("object_class")
+        ),
+        "quality_rating": old_meta.get("quality_rating"),
     }
     meta_path.write_text(json.dumps(meta, indent=2), encoding="utf-8")
     return meta
@@ -325,7 +330,9 @@ def export_tile_boxes_to_cell_sets(
         row_id = str(uuid.uuid4())
         folder = (settings.storage_path("cell-history") / row_id / uuid.uuid4().hex
                   if settings.storage.six_folder_layout else root / row_id)
-        label = f"tile {tile.col},{tile.row} box"
+        object_class = normalize_object_class(box.get("object_class"))
+        noun = "fragment" if object_class == "fragment" else "cell"
+        label = f"tile {tile.col},{tile.row} {noun}"
         meta = _write_cell_folder(
             folder,
             center=center,
@@ -339,6 +346,7 @@ def export_tile_boxes_to_cell_sets(
                 "plane_id": center.id,
                 "tile_id": tile.id,
                 "box_id": cell_id,
+                "object_class": object_class,
             },
             label=label,
             preserve_masks=False,

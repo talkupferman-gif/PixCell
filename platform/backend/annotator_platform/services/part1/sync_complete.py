@@ -11,6 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from annotator_platform.db.simple_flow import CellSet, DetectionTile
+from annotator_platform.services.object_classes import normalize_object_class
 from annotator_platform.services.cell_export import (
     DEFAULT_CROP_SIZE,
     DEFAULT_PAD,
@@ -95,11 +96,25 @@ def sync_tile_on_complete(
                 meta = json.loads((Path(row.path) / "meta.json").read_text(encoding="utf-8"))
             except OSError:
                 pass
-        if _same_geometry(meta, box, crop_size):
+        same_class = normalize_object_class(meta.get("object_class")) == normalize_object_class(
+            box.get("object_class")
+        )
+        if _same_geometry(meta, box, crop_size) and same_class:
+            kept += 1
+            continue
+        if _same_geometry(meta, box, crop_size) and not same_class:
+            meta["object_class"] = normalize_object_class(box.get("object_class"))
+            row.meta_json = json.dumps(meta)
+            if (Path(row.path) / "meta.json").is_file():
+                (Path(row.path) / "meta.json").write_text(
+                    json.dumps(meta, indent=2), encoding="utf-8"
+                )
             kept += 1
             continue
         # Update stored bbox then refresh crop / remap masks
         meta.setdefault("source", {})["box_id"] = box_id
+        meta["source"]["object_class"] = normalize_object_class(box.get("object_class"))
+        meta["object_class"] = normalize_object_class(box.get("object_class"))
         meta["source_bbox_xyxy"] = _xyxy(box)
         row.meta_json = json.dumps(meta)
         if (Path(row.path) / "meta.json").is_file():

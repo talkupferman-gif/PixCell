@@ -16,6 +16,7 @@ Accepted status means explicit human approval, not a suggestion. Proposed decisi
 | D009 | ACCEPTED | Dashboards, notification bots, and automated agent orchestration are out of scope until the basic issue workflow is in use and a human requests them | Coordination-system plan approval 2026-12-20 |
 | D010 | OPEN | Whether later workstreams such as STAT should be added | Not requested in the 2026-12-20 workstream decision |
 | D011 | OPEN | Biological validation status of current models and annotation rules | Not established by this coordination bootstrap; see existing research notes without treating them as newly accepted decisions |
+| D013 | PROPOSED | Inside the existing two-model workflow, treat whole cells and fragments as separate classes. A frozen proposer suggests both classes; humans grade proposals 0-5; trainable Model 1 boxes and classifies; Model 2 masks and measures by class. Report whole-cell count, fragment inventory, and stained-area coverage separately. Do not add fragment counts to the cell count. Quality 5 never changes class. | Human method discussion 2026-12-31; not ACCEPTED. Needs BIO review and explicit Segev/Tal approval |
 
 Record consequential decisions as separate ADR files named `ADR-<id>-<slug>.md`. Include status, date, proposer, approval basis, problem, alternatives, rationale, cost/risk, affected workstreams, migration/verification, and supersedes. Keep this register as the index. Do not delete superseded history.
 

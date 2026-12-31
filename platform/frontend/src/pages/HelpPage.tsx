@@ -11,12 +11,14 @@ export default function HelpPage() {
         </li>
         <li>
           <strong>Annotate boxes (Model 1)</strong> on a stack: open tiles from the project grid.
-          Draw cell boxes, then mark the tile complete. Completing a tile exports Model-2 cell
-          folders automatically (1 plane, or 3 when neighbors exist).
+          Draw whole-cell and fragment boxes, or review frozen stain proposals, then mark the tile
+          complete. Completing a tile exports Model-2 folders for every reviewed object (1 plane, or
+          3 when neighbors exist).
         </li>
         <li>
           <strong>Annotate morphology (Model 2)</strong>: open an exported or imported cell folder,
-          draw the mask on one or more planes, mark complete. Single-plane folders are valid.
+          draw the mask on one or more planes, grade Quality 0-5, mark complete. Whole-cell
+          morphology and fragment coverage stay separate. Single-plane folders are valid.
         </li>
         <li>
           <strong>Train</strong>: pick complete tiles to train the detector, or complete cell folders

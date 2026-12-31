@@ -333,7 +333,7 @@ class FakeDetector:
     def optimizer(self, lr):
         return object()
 
-    def train_step(self, image, boxes, optimizer, clipped=()):
+    def train_step(self, image, boxes, optimizer, clipped=(), classes=None):
         self.steps += 1
         return 0.25
 

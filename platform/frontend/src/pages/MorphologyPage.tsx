@@ -117,6 +117,8 @@ export default function MorphologyPage() {
   useEffect(() => { expected.current = null; }, [scope]);
   const editable = !!cell && !cell.complete && !isGuest();
   const ready = editable && !busy && loaded.scope === scope;
+  const cropReady = !!cell && cell.id === activeId && imageScope === scope && !!imageUrl;
+  const navLocked = busy || !cropReady;
   async function changeMask(body: Record<string, unknown>, direction?: "undo" | "redo") {
     if (!ready) return;
     setBusy(true);
@@ -150,6 +152,12 @@ export default function MorphologyPage() {
       if (!isGuest() && !busy && /^[0-5]$/.test(event.key)) {
         event.preventDefault();
         void setQuality(Number(event.key));
+      }
+      if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        if (event.key === "ArrowLeft" && !navLocked && prevCell) setActiveId(prevCell.id);
+        if (event.key === "ArrowRight" && !navLocked && nextCell) setActiveId(nextCell.id);
       }
     }
   });
@@ -330,8 +338,6 @@ export default function MorphologyPage() {
   if (cell?.id === activeId && cell && imageScope === scope && imageUrl) {
     const size = cell.crop_size || 256;
     const planes = cell.planes?.length ? cell.planes : ["000"];
-    const cropReady = cell.id === activeId && imageScope === scope && !!imageUrl;
-    const navLocked = busy || !cropReady;
     return (
       <div className="cascade-page image-first">
         <ViewerDock>
@@ -440,7 +446,7 @@ export default function MorphologyPage() {
 
           <EditorTools ruler={ruler} path={cell.meta?.planes[planeKey] && cell.path + "/" + cell.meta.planes[planeKey]}
             size={"Mask area: " + area.toLocaleString() + " px²"} editable={editable} undo={undo} redo={redo}
-            help="D draws · E erases · X toggles mask · 0-5 sets quality · Ctrl+click a painted pixel to delete the whole plane mask · Ctrl+Z / Ctrl+Y undo / redo. Stack History (when present) is separate from mask stroke undo."/>
+            help="D draws · E erases · X toggles mask · 0-5 sets quality · Left/Right arrows go to the previous or next cell · Ctrl+click a painted pixel to delete the whole plane mask · Ctrl+Z / Ctrl+Y undo / redo. Stack History (when present) is separate from mask stroke undo."/>
         </ViewerDock>
 
         <div className="cascade-main">

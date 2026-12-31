@@ -159,16 +159,6 @@ export default function BoxTilesPage() {
   }
   const undo = editable && !busy && history.past.length ? () => void restore("undo") : undefined;
   const redo = editable && !busy && history.future.length ? () => void restore("redo") : undefined;
-  useEditorKeys(event => {
-    if (!activeId) return;
-    if (event.key === "Escape") ruler.deactivate();
-    const key = event.key.toLowerCase();
-    if ((event.ctrlKey || event.metaKey) && !event.altKey && (key === "z" || key === "y")) {
-      event.preventDefault();
-      if (key === "y" || event.shiftKey) redo?.();
-      else undo?.();
-    }
-  });
 
   const selectedBox = boxes.find((b) => b.id === selected);
 
@@ -190,6 +180,24 @@ export default function BoxTilesPage() {
   const nextTile = tileIndex >= 0 && tileIndex < orderedTiles.length - 1 ? orderedTiles[tileIndex + 1] : null;
   const tileReady = !!tile && tile.id === activeId;
   const navLocked = busy || !tileReady;
+  useEditorKeys(event => {
+    if (!activeId) return;
+    if (event.key === "Escape") ruler.deactivate();
+    const key = event.key.toLowerCase();
+    if ((event.ctrlKey || event.metaKey) && !event.altKey && (key === "z" || key === "y")) {
+      event.preventDefault();
+      if (key === "y" || event.shiftKey) redo?.();
+      else undo?.();
+      return;
+    }
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (event.key === "ArrowLeft" && !navLocked && prevTile) setActiveId(prevTile.id);
+      if (event.key === "ArrowRight" && !navLocked && nextTile) setActiveId(nextTile.id);
+    }
+  });
 
   // Saved boxes of the overlapping neighbour tiles, and stack runs (to name model boxes).
   useEffect(() => {
@@ -494,7 +502,7 @@ export default function BoxTilesPage() {
                   editable={editable}
                   undo={undo}
                   redo={redo}
-                  help="Left-drag pans. Right-click one corner, then right-click the opposite corner to draw a box. Click inside a box to select it. Shift+drag moves a selected box; Shift+drag a corner resizes. Ctrl+click deletes. Escape cancels an unfinished box. Ctrl+Z / Ctrl+Y undo / redo."
+                  help="Left-drag pans. Right-click one corner, then right-click the opposite corner to draw a box. Click inside a box to select it. Shift+drag moves a selected box; Shift+drag a corner resizes. Ctrl+click deletes. Escape cancels an unfinished box. Left/Right arrows go to the previous or next tile. Ctrl+Z / Ctrl+Y undo / redo."
                 />
               </div>
               <Part1TileModels
@@ -508,7 +516,7 @@ export default function BoxTilesPage() {
                 onError={setError}
                 onNotify={setStatus}
               />
-              <EditorShortcuts help="Left-drag pans. Right-click one corner, then right-click the opposite corner to draw a box. Click inside a box to select it. Shift+drag moves a selected box; Shift+drag a corner resizes. Ctrl+click deletes. Escape cancels an unfinished box. Ctrl+Z / Ctrl+Y undo / redo." />
+              <EditorShortcuts help="Left-drag pans. Right-click one corner, then right-click the opposite corner to draw a box. Click inside a box to select it. Shift+drag moves a selected box; Shift+drag a corner resizes. Ctrl+click deletes. Escape cancels an unfinished box. Left/Right arrows go to the previous or next tile. Ctrl+Z / Ctrl+Y undo / redo." />
             </>
           ) : (
             <>
@@ -521,10 +529,10 @@ export default function BoxTilesPage() {
                   bounds={"Origin (" + tile.x + ", " + tile.y + "), " + tile.width + " × " + tile.height + " px"}
                   size={selectedBox ? "Box: " + (selectedBox.xyxy[2]-selectedBox.xyxy[0]) + " × " + (selectedBox.xyxy[3]-selectedBox.xyxy[1]) + " px" : ""}
                   editable={false}
-                  help="Left-drag pans. Wheel to zoom."
+                  help="Left-drag pans. Wheel to zoom. Left/Right arrows go to the previous or next tile."
                 />
               </div>
-              <EditorShortcuts help="Left-drag pans. Wheel to zoom." />
+              <EditorShortcuts help="Left-drag pans. Wheel to zoom. Left/Right arrows go to the previous or next tile." />
             </>
           )}
           <div className="box-legend" data-testid="box-legend">

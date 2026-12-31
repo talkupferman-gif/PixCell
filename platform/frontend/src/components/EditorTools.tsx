@@ -34,8 +34,8 @@ export function useEditorKeys(handler: (event: KeyboardEvent) => void) {
           event.target.closest("input,textarea,select,[contenteditable=true]"))) return;
       handler(event);
     };
-    window.addEventListener("keydown", listen);
-    return () => window.removeEventListener("keydown", listen);
+    window.addEventListener("keydown", listen, true);
+    return () => window.removeEventListener("keydown", listen, true);
   }, [handler]);
 }
 

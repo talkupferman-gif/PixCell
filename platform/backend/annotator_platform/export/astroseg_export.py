@@ -98,7 +98,7 @@ def export_snapshot_to_astroseg(
             zi = plane_id_to_index.get(p["plane_id"])
             if zi is None:
                 continue
-            mask = np.array(Image.open(masks_dir / p["mask"])) > 0
+            mask = np.load(masks_dir / p["mask"], allow_pickle=False) > 0
             plane_masks.append(
                 (zi, p["x"], p["y"], mask, p.get("soma"), p.get("provenance"))
             )
@@ -144,7 +144,7 @@ def export_snapshot_to_astroseg(
                 dst_x0 : dst_x0 + patch.shape[1],
             ] |= patch
             if soma_rel and (masks_dir / soma_rel).is_file():
-                sm = np.array(Image.open(masks_dir / soma_rel)) > 0
+                sm = np.load(masks_dir / soma_rel, allow_pickle=False) > 0
                 sp = sm[src_y0:src_y1, src_x0:src_x1]
                 soma_vol[
                     lz,

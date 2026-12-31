@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, isGuest, uid } from "../lib/api";
+import { npyMaskObjectUrl } from "../lib/npyMask";
 
 type Version = { id: number; time: string; author: string; active: boolean };
 type History = { versions: Version[]; undo: boolean; redo: boolean; generation: number };
@@ -21,10 +22,13 @@ function SavedPlane({ review, endpoint }: { review: Review; endpoint: string }) 
     setUrls({});
     for (const mask of review.masks.filter(row => row.plane_id === planeId)) {
       void api<Response>(endpoint + "/masks/" + mask.id)
-        .then(response => response.blob())
-        .then(blob => {
-          if (!active) return;
-          const url = URL.createObjectURL(blob);
+        .then(response => response.arrayBuffer())
+        .then(buffer => npyMaskObjectUrl(buffer))
+        .then(url => {
+          if (!active) {
+            URL.revokeObjectURL(url);
+            return;
+          }
           objects.push(url);
           setUrls(previous => ({...previous, [mask.id]: url}));
         }).catch(() => {});

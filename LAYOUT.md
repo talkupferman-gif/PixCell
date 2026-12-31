@@ -8,10 +8,12 @@ Use `development/` to edit and test code with a staging configuration. Cluster `
 | development | Editable source and isolated staging |
 | versions | Four retained platform builds with their manifests |
 | data | Catalog, config, working annotations, detector artifacts, freezes, exports, runtime state and backups |
-| models | Published weights (`part1/<name>/`, later `part2/`) |
-| train | Training workspace (`part1/<YYYY-MM-DD>_HHMM_<label>/`, later `part2/`) |
+| models | Published weights (`part1/<name>/`, `part2/<name>/`) |
+| train | Training workspace (`part1/<YYYY-MM-DD>_HHMM_<label>/`, `part2/<YYYY-MM-DD>_HHMM_<label>/`) |
 
 Keep slide sources in the configured external source directories. While people are annotating, use the app to edit scientific records. The project’s `_trash/` directory holds quarantined material pending review.
+
+Annotation masks are 2D `.npy` arrays (`0` background, nonzero cell). Morphology versions live in each cell folder as `masks/<plane>/vNNN.npy`. Crop and slide images stay PNG or TIFF. Older PNG mask files are ignored.
 
 ## Update or roll back
 

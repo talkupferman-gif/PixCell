@@ -64,6 +64,8 @@ def create_app() -> FastAPI:
     app.include_router(simple_flow_router, prefix="/api")
     from annotator_platform.api.part1_models import router as part1_router
     app.include_router(part1_router, prefix="/api")
+    from annotator_platform.api.part2_models import router as part2_router
+    app.include_router(part2_router, prefix="/api")
     # Legacy Stage-1 detector routes kept for older scripts/tests; UI uses part1_models.
     from annotator_platform.api.detectors import router as detectors_router
     app.include_router(detectors_router, prefix="/api")

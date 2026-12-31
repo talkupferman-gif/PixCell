@@ -46,7 +46,6 @@ export default function TrainPage() {
   const [hp, setHp] = useState<Record<string, string | number | boolean>>({});
   const [trainId, setTrainId] = useState("");
   const [trainJob, setTrainJob] = useState<JobMonitor | null>(null);
-  const [morphJobId, setMorphJobId] = useState("");
   const [morphJob, setMorphJob] = useState<JobMonitor | null>(null);
   const [summary, setSummary] = useState<TrainSummary | null>(null);
   const [parentName, setParentName] = useState("");
@@ -56,7 +55,14 @@ export default function TrainPage() {
   const [saveName, setSaveName] = useState("");
   const [morphCells, setMorphCells] = useState<CellSetRow[]>([]);
   const [selectedCells, setSelectedCells] = useState<Set<string>>(new Set());
-  const [valFraction, setValFraction] = useState(0.2);
+  const [part2Models, setPart2Models] = useState<Model[]>([]);
+  const [part2Parent, setPart2Parent] = useState("");
+  const [part2Schema, setPart2Schema] = useState<Field[]>([]);
+  const [part2Hp, setPart2Hp] = useState<Record<string, string | number | boolean>>({});
+  const [part2TrainId, setPart2TrainId] = useState("");
+  const [part2Summary, setPart2Summary] = useState<TrainSummary | null>(null);
+  const [part2SaveName, setPart2SaveName] = useState("");
+  const [part2ParentName, setPart2ParentName] = useState("");
 
   async function loadDefaults(modelId?: string) {
     const q = modelId ? `?model_id=${encodeURIComponent(modelId)}` : "";
@@ -87,8 +93,24 @@ export default function TrainPage() {
 
   useEffect(() => {
     loadDefaults().catch((e) => setError(String(e.message || e)));
-    api<CellSetRow[]>(`/api/projects/${projectId}/cell-sets`)
-      .then((c) => setMorphCells(c.filter((row) => row.complete)))
+    api<{
+      cells: CellSetRow[];
+      models: Model[];
+      schema: Field[];
+    }>(`/api/projects/${projectId}/part2/train/defaults`)
+      .then((res) => {
+        setMorphCells(res.cells || []);
+        setSelectedCells(new Set((res.cells || []).map((row) => row.id)));
+        setPart2Models(res.models || []);
+        setPart2Schema(res.schema || []);
+        const next: Record<string, string | number | boolean> = {};
+        for (const f of res.schema || []) next[f.key] = f.default;
+        setPart2Hp(next);
+        if (res.models?.length) {
+          setPart2Parent(res.models[0].id);
+          setPart2SaveName((res.models[0].name || "cpsam").replace(/\s+/g, "-").toLowerCase() + "-ft");
+        }
+      })
       .catch(() => {});
   }, [projectId]);
 
@@ -125,12 +147,21 @@ export default function TrainPage() {
   }, [trainId, summary]);
 
   useEffect(() => {
-    if (!morphJobId) return;
+    if (!part2TrainId || part2Summary) return;
     const poll = () => {
-      api<JobMonitor>(`/api/jobs/${morphJobId}`)
+      api<TrainStatus>(`/api/part2/train/${part2TrainId}`)
         .then((s) => {
           setMorphJob(s);
-          setStatus(`Morphology ${s.status}`);
+          setStatus(`Part 2 training ${s.status}`);
+          if (s.parent_name) setPart2ParentName(s.parent_name);
+          if (s.summary) {
+            setPart2Summary({
+              ...s.summary,
+              parent_name: s.summary.parent_name || s.parent_name,
+              parent_id: s.summary.parent_id || s.parent_id,
+              train_label: s.summary.train_label || s.train_label || undefined,
+            });
+          }
           if (s.status === "failed" || s.status === "canceled") {
             setError(s.error || s.status);
           }
@@ -140,7 +171,7 @@ export default function TrainPage() {
     poll();
     const timer = setInterval(poll, 2500);
     return () => clearInterval(timer);
-  }, [morphJobId]);
+  }, [part2TrainId, part2Summary]);
 
   const parentModel = useMemo(() => models.find((m) => m.id === parent), [models, parent]);
 
@@ -217,14 +248,57 @@ export default function TrainPage() {
   async function trainSegmenter() {
     setBusy(true);
     setError("");
+    setPart2Summary(null);
     try {
-      const res = await api<{ id: string; status: string }>(`/api/projects/${projectId}/jobs/train-segmenter`, {
+      const res = await api<{ id: string; status: string }>(`/api/projects/${projectId}/part2/train`, {
         method: "POST",
-        body: JSON.stringify({ cell_ids: [...selectedCells], val_fraction: valFraction }),
+        body: JSON.stringify({
+          model_id: part2Parent,
+          cell_ids: [...selectedCells],
+          hyperparameters: part2Hp,
+          name_hint: part2SaveName || "cpsam",
+        }),
       });
-      setMorphJobId(res.id);
+      setPart2TrainId(res.id);
       setMorphJob({ id: res.id, status: res.status });
-      setStatus(`Morphology job ${res.id} · ${res.status}`);
+      setStatus(`Part 2 job ${res.id} · ${res.status}`);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function savePart2() {
+    if (!part2TrainId || !part2SaveName.trim()) return;
+    if (!confirm(`Save as “${part2SaveName.trim()}”? Same name replaces existing weights.`)) return;
+    setBusy(true);
+    try {
+      const res = await api<{ name: string }>(`/api/part2/train/${part2TrainId}/save`, {
+        method: "POST",
+        body: JSON.stringify({ name: part2SaveName.trim() }),
+      });
+      setStatus(`Saved Part 2 model ${res.name}`);
+      setPart2Summary(null);
+      setPart2TrainId("");
+      setMorphJob(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function discardPart2() {
+    if (!part2TrainId) return;
+    if (!confirm("Discard this Part 2 training run? Everything created for it will be removed.")) return;
+    setBusy(true);
+    try {
+      await api(`/api/part2/train/${part2TrainId}/discard`, { method: "POST" });
+      setStatus("Part 2 training discarded");
+      setPart2Summary(null);
+      setPart2TrainId("");
+      setMorphJob(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -239,7 +313,7 @@ export default function TrainPage() {
         <h1>Train models</h1>
         <p className="muted">
           Part 1 fine-tunes box detectors from complete tiles. After training, review the summary then Save or Discard.
-          Morphology (Part 2) stays separate below.
+          Part 2 fine-tunes Cellpose-SAM from completed `.npy` masks. After training, review the held-out test summary then Save or Discard.
         </p>
       </div>
       {error && <div className="status-pill bad">{error}</div>}
@@ -371,8 +445,19 @@ export default function TrainPage() {
       </section>
 
       <section className="card train-section">
-        <h3>Part 2 · Morphology (unchanged)</h3>
-        <p className="muted">Uses complete cell folders only.</p>
+        <h3>Part 2 · Cellpose-SAM morphology</h3>
+        <p className="muted">Uses complete cell folders with `.npy` masks. Held-out cells are scored with IoU and Dice.</p>
+        <label>
+          Starting model
+          <select value={part2Parent} onChange={(e) => setPart2Parent(e.target.value)}>
+            {part2Models.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.name}
+                {m.seed ? " (seed)" : ""}
+              </option>
+            ))}
+          </select>
+        </label>
         <div className="morph-cell-list">
           {morphCells.map((c) => (
             <label key={c.id}>
@@ -390,20 +475,43 @@ export default function TrainPage() {
             </label>
           ))}
         </div>
-        <label>
-          Val fraction
-          <input
-            type="number"
-            min={0.05}
-            max={0.5}
-            step={0.05}
-            value={valFraction}
-            onChange={(e) => setValFraction(Number(e.target.value))}
-          />
-        </label>
-        <button type="button" disabled={busy || !selectedCells.size} onClick={() => void trainSegmenter()}>
+        <div className="hp-grid">
+          {part2Schema.map((field) => (
+            <label key={field.key}>
+              {field.label}
+              <input
+                type={field.type === "int" || field.type === "float" ? "number" : "text"}
+                value={String(part2Hp[field.key] ?? field.default)}
+                onChange={(e) =>
+                  setPart2Hp((prev) => ({
+                    ...prev,
+                    [field.key]: field.type === "int" ? Number(e.target.value) : field.type === "float" ? Number(e.target.value) : e.target.value,
+                  }))
+                }
+              />
+            </label>
+          ))}
+        </div>
+        <button type="button" disabled={busy || !selectedCells.size || !part2Parent} onClick={() => void trainSegmenter()}>
           Train morphology
         </button>
+        {part2Summary && (
+          <div className="card train-section">
+            <TrainComparison summary={part2Summary} parentName={part2ParentName || part2Parent} fullRecord={part2Summary} />
+            <label>
+              Save as name
+              <input value={part2SaveName} onChange={(e) => setPart2SaveName(e.target.value)} />
+            </label>
+            <div className="save-row">
+              <button type="button" className="primary" disabled={busy} onClick={() => void savePart2()}>
+                Save new model
+              </button>
+              <button type="button" disabled={busy} onClick={() => void discardPart2()}>
+                Discard new model
+              </button>
+            </div>
+          </div>
+        )}
       </section>
     </main>
   );

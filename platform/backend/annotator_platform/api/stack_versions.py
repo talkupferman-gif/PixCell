@@ -100,7 +100,7 @@ def mask(stack_id: str, ident: int, mask_id: str, db: Session = Depends(get_db))
     mask_row = saved["cell_plane_masks"].get(json.dumps([mask_id]))
     if not mask_row or not Path(mask_row["mask_path"]).is_file():
         raise HTTPException(404, "Saved mask file is unavailable.")
-    return FileResponse(mask_row["mask_path"], media_type="image/png")
+    return FileResponse(mask_row["mask_path"], media_type="application/x-npy")
 
 
 class Restore(BaseModel):

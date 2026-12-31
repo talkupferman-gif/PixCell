@@ -59,7 +59,7 @@ def test_export_is_sparse_and_no_invented_background(tmp_path):
     (snap / "masks").mkdir(parents=True)
     mask = np.zeros((16, 16), np.uint8)
     mask[4:6, 4:6] = 255
-    Image.fromarray(mask).save(snap / "masks" / "one.png")
+    np.save(snap / "masks" / "one.npy", (mask > 0).astype(np.uint8))
     (snap / "snapshot.json").write_text(
         json.dumps(
             {
@@ -69,7 +69,7 @@ def test_export_is_sparse_and_no_invented_background(tmp_path):
                         "grade": 5,
                         "soma_status": "unknown",
                         "planes": [
-                            {"plane_id": "p", "x": 5, "y": 6, "mask": "one.png"}
+                            {"plane_id": "p", "x": 5, "y": 6, "mask": "one.npy"}
                         ],
                     }
                 ],

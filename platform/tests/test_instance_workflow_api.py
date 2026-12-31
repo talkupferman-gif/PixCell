@@ -96,7 +96,8 @@ def test_instance_run_writes_proposal_overlay(lif_env):
         headers=headers,
     )
     assert mask.status_code == 200
-    assert mask.headers["content-type"].startswith("image/png")
+    assert mask.headers["content-type"].startswith("application/x-npy")
+    assert mask.content.startswith(b"\x93NUMPY")
     stack = client.get(f"/api/stacks/{stack_id}", headers=headers).json()
     drawn = client.post(
         f"/api/stacks/{stack_id}/ops",

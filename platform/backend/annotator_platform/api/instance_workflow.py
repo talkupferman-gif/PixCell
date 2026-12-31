@@ -178,5 +178,7 @@ def instance_proposal_mask(
 ):
     project = _member_project(db, project_id, user)
     stack, _planes = _stack(db, project, stack_id)
-    png = proposal_mask_png(run_dir(project.id, stack.id), plane_index, cell_id)
-    return Response(content=png, media_type="image/png")
+    from annotator_platform.services.masks import NPY_MEDIA_TYPE
+
+    payload = proposal_mask_png(run_dir(project.id, stack.id), plane_index, cell_id)
+    return Response(content=payload, media_type=NPY_MEDIA_TYPE)

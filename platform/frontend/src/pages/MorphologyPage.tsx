@@ -6,6 +6,7 @@ import { api, getToken, isGuest } from "../lib/api";
 
 import { EditorTools, useHistory, useRuler, useEditorKeys } from "../components/EditorTools";
 import ViewerDock from "../components/ViewerDock";
+import { Part2CellModels } from "../components/Part2CellModels";
 
 type CellSet = {
   source_stack_id?: string;
@@ -92,6 +93,7 @@ export default function MorphologyPage() {
   const [maskUrl, setMaskUrl] = useState("");
   const [maskRev, setMaskRev] = useState(0);
   const [showMask, setShowMask] = useState(true);
+  const [proposalUrl, setProposalUrl] = useState("");
 
   async function refreshList() {
     const rows = await api<CellSet[]>(`/api/projects/${projectId}/cell-sets`);
@@ -253,11 +255,11 @@ export default function MorphologyPage() {
   }, [activeId, planeKey, maskRev]);
 
   const canvasCells = useMemo(() => {
-    if (!activeId || !maskUrl || !cell) return [];
+    if (!activeId || !cell) return [];
     const size = cell.crop_size || 256;
-    // AnnotationCanvas places mask bitmaps with mask.x/y/width/height in image coords.
-    return [
-      {
+    const rows = [];
+    if (maskUrl) {
+      rows.push({
         id: activeId,
         color: "#ff4dad",
         mask: {
@@ -269,9 +271,25 @@ export default function MorphologyPage() {
           revision: `${maskRev}`,
           mask_path: "",
         },
-      },
-    ];
-  }, [activeId, maskUrl, maskRev, cell]);
+      });
+    }
+    if (proposalUrl) {
+      rows.push({
+        id: `${activeId}:proposal`,
+        color: "#ffab40",
+        mask: {
+          x: 0,
+          y: 0,
+          width: size,
+          height: size,
+          suggestion_url: proposalUrl,
+          revision: proposalUrl,
+          mask_path: "",
+        },
+      });
+    }
+    return rows;
+  }, [activeId, maskUrl, maskRev, cell, proposalUrl]);
 
   async function onLoopComplete(points: { x: number; y: number }[]) {
     if (tool === "draw" || tool === "erase")
@@ -447,6 +465,18 @@ export default function MorphologyPage() {
           <EditorTools ruler={ruler} path={cell.meta?.planes[planeKey] && cell.path + "/" + cell.meta.planes[planeKey]}
             size={"Mask area: " + area.toLocaleString() + " px²"} editable={editable} undo={undo} redo={redo}
             help="D draws · E erases · X toggles mask · 0-5 sets quality · Left/Right arrows go to the previous or next cell · Ctrl+click a painted pixel to delete the whole plane mask · Ctrl+Z / Ctrl+Y undo / redo. Stack History (when present) is separate from mask stroke undo."/>
+          {projectId && activeId && cell && (
+            <Part2CellModels
+              projectId={projectId}
+              cellId={activeId}
+              planeKey={planeKey}
+              complete={cell.complete}
+              onProposalUrl={setProposalUrl}
+              onAccepted={() => setMaskRev((n) => n + 1)}
+              onError={setError}
+              onNotify={setStatus}
+            />
+          )}
         </ViewerDock>
 
         <div className="cascade-main">

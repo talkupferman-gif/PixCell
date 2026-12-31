@@ -30,9 +30,9 @@ from annotator_platform.services.auth import get_current_user
 from annotator_platform.services.jobs import refresh_job_status
 from annotator_platform.services.locking import stack_lock
 from annotator_platform.services.masks import (
-    load_mask_png,
+    load_mask_npy,
     mask_storage_path,
-    save_mask_png,
+    save_mask_npy,
 )
 from annotator_platform.services.recovery import capture
 
@@ -155,9 +155,9 @@ def overlay(
         if not len(indices):
             raise HTTPException(404)
         mask = (f["probability"][indices[0]] >= 0.5) & f["valid"][indices[0]]
-    buf = io.BytesIO()
-    Image.fromarray(mask.astype(np.uint8) * 255).save(buf, format="PNG")
-    return Response(buf.getvalue(), media_type="image/png")
+    from annotator_platform.services.masks import dump_mask_npy, NPY_MEDIA_TYPE
+
+    return Response(dump_mask_npy(mask), media_type=NPY_MEDIA_TYPE)
 
 
 class Accept(BaseModel):
@@ -270,7 +270,7 @@ def accept(
                     merged[
                         pm.y - y0 : pm.y - y0 + pm.height,
                         pm.x - x0 : pm.x - x0 + pm.width,
-                    ] = load_mask_png(Path(pm.mask_path))
+                    ] = load_mask_npy(Path(pm.mask_path))
                     merged[
                         y - y0 : y - y0 + small.shape[0],
                         x - x0 : x - x0 + small.shape[1],
@@ -284,7 +284,7 @@ def accept(
                     pm = CellPlaneMask(cell_id=cell.id, plane_id=pid, revision=1)
                     db.add(pm)
                 dest = mask_storage_path(stack_id, cell.id, pid)
-                save_mask_png(small, dest)
+                save_mask_npy(small, dest)
                 pm.x, pm.y, pm.width, pm.height = x, y, small.shape[1], small.shape[0]
                 pm.mask_path = str(dest)
                 pm.provenance = "accepted_suggestion"

@@ -46,7 +46,7 @@ def snapshot(project, state, release):
         return path
 
     def linked_png(source, destination):
-        if Path(source).suffix.lower() == ".png" and Path(source).is_relative_to(managed):
+        if Path(source).suffix.lower() in {".png", ".npy"} and Path(source).is_relative_to(managed):
             try:
                 os.link(source, destination)
                 return destination

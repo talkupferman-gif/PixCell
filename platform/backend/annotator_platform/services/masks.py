@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import io
 import json
 from pathlib import Path
 
@@ -8,6 +9,8 @@ from PIL import Image, ImageDraw
 from skimage.draw import polygon as sk_polygon
 
 from annotator_platform.config import get_settings
+
+NPY_MEDIA_TYPE = "application/x-npy"
 
 
 def closed_loop_mask(
@@ -40,13 +43,43 @@ def bbox_from_points(
     return x0, y0, max(1, x1 - x0), max(1, y1 - y0)
 
 
-def save_mask_png(mask: np.ndarray, path: Path) -> None:
+def as_mask_array(mask: np.ndarray) -> np.ndarray:
+    arr = np.asarray(mask)
+    if arr.ndim != 2:
+        raise ValueError("Mask must be a 2D array")
+    return (arr > 0).astype(np.uint8)
+
+
+def save_mask_npy(mask: np.ndarray, path: Path) -> None:
+    path = Path(path)
+    if path.suffix.lower() != ".npy":
+        raise ValueError("Masks are stored as .npy")
     path.parent.mkdir(parents=True, exist_ok=True)
-    Image.fromarray((mask.astype(np.uint8) * 255)).save(path)
+    np.save(path, as_mask_array(mask))
 
 
-def load_mask_png(path: Path) -> np.ndarray:
-    arr = np.array(Image.open(path))
+def load_mask_npy(path: Path) -> np.ndarray:
+    path = Path(path)
+    if path.suffix.lower() != ".npy" or not path.is_file():
+        raise FileNotFoundError(path)
+    arr = np.load(path, allow_pickle=False)
+    if arr.ndim != 2:
+        raise ValueError("Mask must be a 2D array")
+    return arr > 0
+
+
+def dump_mask_npy(mask: np.ndarray) -> bytes:
+    buffer = io.BytesIO()
+    np.save(buffer, as_mask_array(mask))
+    return buffer.getvalue()
+
+
+def load_mask_npy_bytes(data: bytes) -> np.ndarray:
+    if not data:
+        raise ValueError("Empty mask snapshot")
+    arr = np.load(io.BytesIO(data), allow_pickle=False)
+    if arr.ndim != 2:
+        raise ValueError("Mask must be a 2D array")
     return arr > 0
 
 
@@ -113,7 +146,7 @@ def mask_storage_path(
 
     # Plane identity is in the database; repeating UUIDs in filenames can exceed
     # Windows MAX_PATH in a nested project/test directory.
-    return root / f"{uuid.uuid4().hex[:16]}_{kind}.png"
+    return root / f"{uuid.uuid4().hex[:16]}_{kind}.npy"
 
 
 def serialize_points(points: list[tuple[float, float]]) -> str:

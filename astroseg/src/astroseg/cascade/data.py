@@ -20,13 +20,22 @@ def patch_mask(record, path_key, root, origin, size):
     path = (Path(root) / record[path_key]).resolve()
     x, y = record.get("origin_xy", [0, 0])
     ox, oy = origin
-    with Image.open(path) as image:
-        # PNG/TIFF label arrays are sparse per-cell bounding boxes, never slides.
-        if image.width * image.height > 64_000_000:
-            raise ValueError("Oversized sparse mask; subdivide annotation export")
-        out = np.asarray(image.crop((ox - x, oy - y, ox - x + size, oy - y + size))) > 0
-    if out.ndim != 2:
+    if path.suffix.lower() != ".npy":
+        raise ValueError("Cascade masks must be .npy")
+    image = np.load(path, allow_pickle=False)
+    if image.ndim != 2:
         raise ValueError("Mask must be single channel")
+    if image.shape[0] * image.shape[1] > 64_000_000:
+        raise ValueError("Oversized sparse mask; subdivide annotation export")
+    y0, x0 = oy - y, ox - x
+    y1, x1 = y0 + size, x0 + size
+    src_y0, src_x0 = max(0, y0), max(0, x0)
+    src_y1, src_x1 = min(image.shape[0], y1), min(image.shape[1], x1)
+    dst_y0, dst_x0 = src_y0 - y0, src_x0 - x0
+    if src_y1 > src_y0 and src_x1 > src_x0:
+        out[dst_y0 : dst_y0 + (src_y1 - src_y0), dst_x0 : dst_x0 + (src_x1 - src_x0)] = (
+            image[src_y0:src_y1, src_x0:src_x1] > 0
+        )
     return out
 
 
@@ -87,16 +96,17 @@ class Examples(Dataset):
                             if abs(
                                 ids[pm["plane_id"]] - center
                             ) <= depth // 2 and pm.get("mask_path"):
-                                with Image.open(
-                                    entry["annotations"].parent / pm["mask_path"]
-                                ) as image:
-                                    x, y = pm["origin_xy"]
-                                    bounds = [
-                                        min(bounds[0], x),
-                                        min(bounds[1], y),
-                                        max(bounds[2], x + image.width),
-                                        max(bounds[3], y + image.height),
-                                    ]
+                                mask_arr = np.load(
+                                    entry["annotations"].parent / pm["mask_path"],
+                                    allow_pickle=False,
+                                )
+                                x, y = pm["origin_xy"]
+                                bounds = [
+                                    min(bounds[0], x),
+                                    min(bounds[1], y),
+                                    max(bounds[2], x + mask_arr.shape[1]),
+                                    max(bounds[3], y + mask_arr.shape[0]),
+                                ]
                         for window in crop_windows(bounds, size, overlap, margin):
                             self.candidates.append((ei, box, cell, window))
             if stage == "detector":

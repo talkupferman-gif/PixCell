@@ -119,7 +119,7 @@ def test_suggestion_overlay_is_not_treated_as_cell_set(client, auth_header, fixt
     )
     res = client.get(url, headers=auth_header)
     assert res.status_code == 200, res.text
-    assert res.headers["content-type"] == "image/png"
+    assert res.headers["content-type"].startswith("application/x-npy")
 
     _add_user("outsider", "outsider-password")
     assert client.get(url, headers=_login(client, "outsider", "outsider-password")).status_code == 403
@@ -362,7 +362,7 @@ def _cell(db, project_id, folder, stack_id):
     folder.mkdir(parents=True)
     (folder / "mask").mkdir()
     Image.new("RGB", (8, 8), (100, 80, 60)).save(folder / "000.png")
-    Image.new("L", (8, 8), 255).save(folder / "mask" / "000.png")
+    np.save(folder / "mask" / "000.npy", np.ones((8, 8), np.uint8))
     (folder / "meta.json").write_text(json.dumps({"planes": {"000": "000.png"}, "crop_size": 8}))
     cell = CellSet(
         project_id=project_id, path=str(folder), source_stack_id=stack_id,

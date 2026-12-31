@@ -76,11 +76,12 @@ def suggestion_mask(
             raise HTTPException(404)
         if group["mask"].shape[1] * group["mask"].shape[2] > 4_000_000:
             raise HTTPException(422, "Mask exceeds interactive budget")
-        buffer = io.BytesIO()
-        Image.fromarray(np.asarray(group["mask"][index], dtype=np.uint8) * 255).save(
-            buffer, format="PNG"
+        from annotator_platform.services.masks import dump_mask_npy, NPY_MEDIA_TYPE
+
+        return Response(
+            dump_mask_npy(np.asarray(group["mask"][index])),
+            media_type=NPY_MEDIA_TYPE,
         )
-        return Response(buffer.getvalue(), media_type="image/png")
     raise HTTPException(404)
 
 

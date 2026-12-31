@@ -14,6 +14,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, Literal
 
+import numpy as np
 from fastapi import APIRouter, Depends, HTTPException, Response
 from PIL import Image, ImageDraw
 from pydantic import BaseModel, Field
@@ -30,6 +31,12 @@ from annotator_platform.services.cell_export import (
     mask_file,
     store_mask,
     validate_imported_cell_folder,
+)
+from annotator_platform.services.masks import (
+    NPY_MEDIA_TYPE,
+    dump_mask_npy,
+    load_mask_npy,
+    load_mask_npy_bytes,
 )
 from annotator_platform.services.detection_tiles import (
     DEFAULT_OVERLAP,
@@ -427,13 +434,11 @@ def list_cell_sets(
     for row in rows:
         info = tiles.get(row.source_tile_id or "")
         meta = json.loads(row.meta_json or "{}")
-        mask_dir = Path(row.path) / "mask"
-        has_mask = False
-        if mask_dir.is_dir():
-            has_mask = any(
-                (mask_dir / f"{key}.png").is_file()
-                for key in (meta.get("planes") or {})
-            ) or any(mask_dir.glob("*.png"))
+        folder = Path(row.path)
+        has_mask = any(
+            mask_file(folder, meta, key).is_file()
+            for key in (meta.get("planes") or {})
+        )
         result.append(
             {
                 **_cell_dict(row),
@@ -549,7 +554,7 @@ def cell_mask(
     if not path.is_file():
         raise HTTPException(404)
     data = path.read_bytes()
-    return Response(content=data, media_type="image/png", headers={"X-Mask-Revision": hashlib.sha256(data).hexdigest()})
+    return Response(content=data, media_type=NPY_MEDIA_TYPE, headers={"X-Mask-Revision": hashlib.sha256(data).hexdigest()})
 
 
 class MaskStroke(BaseModel):
@@ -594,10 +599,10 @@ def update_mask(
         try:
             data = base64.b64decode(body.snapshot, validate=True)
             if data:
-                with Image.open(io.BytesIO(data)) as saved:
-                    if saved.format != "PNG" or saved.size != (size, size) or saved.mode != "L":
-                        raise ValueError
-                    saved.load()
+                restored = load_mask_npy_bytes(data)
+                if restored.shape != (size, size):
+                    raise ValueError
+                data = dump_mask_npy(restored)
         except (ValueError, OSError) as exc:
             raise HTTPException(422, "Invalid mask snapshot") from exc
     elif body.mode == "clear":
@@ -606,8 +611,8 @@ def update_mask(
         if len(body.points) < 2 or any(len(pt) != 2 for pt in body.points):
             raise HTTPException(422, "A stroke needs at least two points")
         if previous:
-            with Image.open(io.BytesIO(previous)) as existing:
-                mask = existing.convert("L")
+            mask_arr = load_mask_npy_bytes(previous)
+            mask = Image.fromarray((mask_arr.astype("uint8") * 255))
         else:
             mask = Image.new("L", (size, size), 0)
         draw = ImageDraw.Draw(mask)
@@ -621,15 +626,13 @@ def update_mask(
             r = max(1, width // 2)
             for x, y in pts:
                 draw.ellipse((x - r, y - r, x + r, y + r), fill=fill)
-        buffer = io.BytesIO()
-        mask.save(buffer, format="PNG")
-        data = buffer.getvalue()
+        data = dump_mask_npy(np.array(mask) > 0)
     if data == previous:
         db.rollback()
         return dict(ok=True, plane_key=body.plane_key, previous=base64.b64encode(previous).decode("ascii"),
                     revision=revision)
     fork_cell_folder(cell)
-    mask_path = Path(cell.path) / "mask" / f"{body.plane_key}.png"
+    mask_path = Path(cell.path) / "mask" / f"{body.plane_key}.npy"
     if get_settings().storage.six_folder_layout:
         store_mask(Path(cell.path), meta, body.plane_key, data)
         cell.meta_json = json.dumps(meta)
@@ -667,9 +670,8 @@ def complete_cell(
         center_mask = mask_file(Path(cell.path), meta, planes[0])
     if not center_mask.is_file():
         raise HTTPException(422, "Draw a mask on the center plane before completing")
-    with Image.open(center_mask) as img:
-        if not any(img.getdata()):
-            raise HTTPException(422, "Center mask is empty")
+    if not load_mask_npy(center_mask).any():
+        raise HTTPException(422, "Center mask is empty")
     fork_cell_folder(cell)
     (Path(cell.path) / "complete.json").write_text(
         json.dumps({"complete": True, "at": datetime.utcnow().isoformat()}),

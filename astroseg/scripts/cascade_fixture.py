@@ -32,7 +32,7 @@ def create(root, size=96):
                 fill=255,
                 width=2,
             )
-            mask.save(folder / f"mask{z}.png")
+            np.save(folder / f"mask{z}.npy", (np.array(mask) > 0).astype(np.uint8))
             image = np.full((size, size, 3), 230, np.uint8)
             image[np.array(mask) > 0] = [60, 80, 100]
             # Distractor is present in the image and absent from this target's mask.
@@ -43,7 +43,7 @@ def create(root, size=96):
                 dict(
                     plane_id=f"p{z}",
                     origin_xy=[0, 0],
-                    mask_path=f"mask{z}.png",
+                    mask_path=f"mask{z}.npy",
                     complete=True,
                 )
             )

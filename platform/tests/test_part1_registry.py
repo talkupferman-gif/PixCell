@@ -113,12 +113,12 @@ def test_publish_overwrite(part1_settings, tmp_path: Path, monkeypatch):
         assert listed["latest"]["metrics"]["mAP50"] == 0.2
 
 
-def test_models_api_part2_placeholder(client, auth_header):
+def test_models_api_part2_seed(client, auth_header):
     res = client.get("/api/models?stage=part2", headers=auth_header)
     assert res.status_code == 200
     body = res.json()
     assert body["stage"] == "part2"
-    assert body["models"] == []
+    assert any(row.get("name") == "cpsam" and row.get("seed") for row in body["models"])
 
 
 def test_models_api_part1(client, auth_header):

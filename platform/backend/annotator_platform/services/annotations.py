@@ -23,9 +23,9 @@ from annotator_platform.services.masks import (
     branch_trace_mask,
     brush_stroke_mask,
     closed_loop_mask,
-    load_mask_png,
+    load_mask_npy,
     mask_storage_path,
-    save_mask_png,
+    save_mask_npy,
 )
 
 
@@ -282,7 +282,7 @@ def _op_draw_new(db: Session, stack_id: str, payload: dict[str, Any]) -> dict[st
     db.add(cell)
     db.flush()
     path = mask_storage_path(stack_id, cell.id, plane_id)
-    save_mask_png(mask, path)
+    save_mask_npy(mask, path)
     pm = CellPlaneMask(
         cell_id=cell.id,
         plane_id=plane_id,
@@ -310,7 +310,7 @@ def _op_add_to_cell(
         )
     )
     if existing:
-        old = load_mask_png(Path_wait(existing.mask_path))
+        old = load_mask_npy(Path_wait(existing.mask_path))
         # Merge into expanded bbox
         nx0 = min(existing.x, x)
         ny0 = min(existing.y, y)
@@ -334,7 +334,7 @@ def _op_add_to_cell(
         return {"cell_id": cell.id, "plane_mask_id": existing.id, "merged": True}
 
     path = mask_storage_path(stack_id, cell.id, plane_id)
-    save_mask_png(new_mask, path)
+    save_mask_npy(new_mask, path)
     pm = CellPlaneMask(
         cell_id=cell.id,
         plane_id=plane_id,
@@ -378,7 +378,7 @@ def _op_erase(db: Session, stack_id: str, payload: dict[str, Any]) -> dict[str, 
             or y + h <= pm.y
         ):
             continue
-        mask = load_mask_png(Path_wait(pm.mask_path))
+        mask = load_mask_npy(Path_wait(pm.mask_path))
         # Align erase into pm coords
         ox0 = max(pm.x, x)
         oy0 = max(pm.y, y)
@@ -393,7 +393,7 @@ def _op_erase(db: Session, stack_id: str, payload: dict[str, Any]) -> dict[str, 
             pm.mask_path = _save_version(mask, pm.mask_path)
             if pm.soma_path:
                 pm.soma_path = _save_version(
-                    load_mask_png(Path_wait(pm.soma_path)) & mask, pm.soma_path
+                    load_mask_npy(Path_wait(pm.soma_path)) & mask, pm.soma_path
                 )
             pm.revision += 1
             changed.append({"cell_id": cell.id, "removed_plane": False})
@@ -467,8 +467,8 @@ def _op_link(db: Session, stack_id: str, payload: dict[str, Any]) -> dict[str, A
 
 
 def _or_merge_plane_masks(dst: CellPlaneMask, src: CellPlaneMask) -> None:
-    a = load_mask_png(Path_wait(dst.mask_path))
-    b = load_mask_png(Path_wait(src.mask_path))
+    a = load_mask_npy(Path_wait(dst.mask_path))
+    b = load_mask_npy(Path_wait(src.mask_path))
     nx0 = min(dst.x, src.x)
     ny0 = min(dst.y, src.y)
     nx1 = max(dst.x + dst.width, src.x + src.width)
@@ -484,9 +484,9 @@ def _or_merge_plane_masks(dst: CellPlaneMask, src: CellPlaneMask) -> None:
     dst.mask_path = _save_version(combined, dst.mask_path)
     _reframe_soma(dst, nx0, ny0, nw, nh)
     if src.soma_path:
-        other = load_mask_png(Path_wait(src.soma_path))
+        other = load_mask_npy(Path_wait(src.soma_path))
         soma = (
-            load_mask_png(Path_wait(dst.soma_path))
+            load_mask_npy(Path_wait(dst.soma_path))
             if dst.soma_path
             else np.zeros((nh, nw), bool)
         )
@@ -552,7 +552,7 @@ def _op_split(db: Session, stack_id: str, payload: dict[str, Any]) -> dict[str, 
         raise HTTPException(status_code=404, detail="No mask on plane")
     from skimage.measure import label as sk_label
 
-    mask = load_mask_png(Path_wait(pm.mask_path))
+    mask = load_mask_npy(Path_wait(pm.mask_path))
     labeled = sk_label(mask, connectivity=2)
     n = int(labeled.max())
     if n <= 1:
@@ -578,7 +578,7 @@ def _op_split(db: Session, stack_id: str, payload: dict[str, Any]) -> dict[str, 
         db.add(new_cell)
         db.flush()
         path = mask_storage_path(stack_id, new_cell.id, plane_id)
-        save_mask_png(crop, path)
+        save_mask_npy(crop, path)
         db.add(
             CellPlaneMask(
                 cell_id=new_cell.id,
@@ -632,7 +632,7 @@ def _op_branch_trace(
     )
     if existing:
         # OR into existing
-        old = load_mask_png(Path_wait(existing.mask_path))
+        old = load_mask_npy(Path_wait(existing.mask_path))
         nx0 = min(existing.x, x)
         ny0 = min(existing.y, y)
         nx1 = max(existing.x + existing.width, x + w)
@@ -651,7 +651,7 @@ def _op_branch_trace(
         pm_id = existing.id
     else:
         path = mask_storage_path(stack_id, cell.id, plane_id)
-        save_mask_png(mask, path)
+        save_mask_npy(mask, path)
         pm = CellPlaneMask(
             cell_id=cell.id,
             plane_id=plane_id,
@@ -685,10 +685,10 @@ def _op_soma(db: Session, stack_id: str, payload: dict[str, Any]) -> dict[str, A
         )
     x, y, w, h = bbox_from_points(points)
     soma = closed_loop_mask(points, pm.x, pm.y, pm.width, pm.height)
-    cell_mask = load_mask_png(Path_wait(pm.mask_path))
+    cell_mask = load_mask_npy(Path_wait(pm.mask_path))
     soma &= cell_mask  # contained within cell
     path = mask_storage_path(stack_id, cell.id, plane_id, kind="soma")
-    save_mask_png(soma, path)
+    save_mask_npy(soma, path)
     pm.soma_path = str(path)
     cell.soma_status = "known_present"
     cell.revision += 1
@@ -758,8 +758,8 @@ def _op_interpolate_fill(
     )
     if a is None or b is None:
         raise HTTPException(status_code=400, detail="Both anchors required")
-    ma = load_mask_png(Path_wait(a.mask_path))
-    mb = load_mask_png(Path_wait(b.mask_path))
+    ma = load_mask_npy(Path_wait(a.mask_path))
+    mb = load_mask_npy(Path_wait(b.mask_path))
     # Align to common bbox
     nx0 = min(a.x, b.x)
     ny0 = min(a.y, b.y)
@@ -787,7 +787,7 @@ def _op_interpolate_fill(
         t = i / n
         blend = (A * (1 - t) + B * t) >= 0.5
         path = mask_storage_path(stack_id, cell.id, pid)
-        save_mask_png(blend, path)
+        save_mask_npy(blend, path)
         if existing:
             _reframe_soma(existing, nx0, ny0, nw, nh)
             existing.x, existing.y, existing.width, existing.height = nx0, ny0, nw, nh
@@ -886,15 +886,15 @@ def apply_operation(db, *, stack_id, **kwargs):
 def _save_version(mask, previous):
     from pathlib import Path
 
-    path = Path(previous).with_name(uuid.uuid4().hex + ".png")
-    save_mask_png(mask, path)
+    path = Path(previous).with_name(uuid.uuid4().hex + ".npy")
+    save_mask_npy(mask, path)
     return str(path)
 
 
 def _reframe_soma(pm, x, y, width, height):
     if not pm.soma_path:
         return
-    old = load_mask_png(Path_wait(pm.soma_path))
+    old = load_mask_npy(Path_wait(pm.soma_path))
     result = np.zeros((height, width), bool)
     left, top = max(x, pm.x), max(y, pm.y)
     right, bottom = min(x + width, pm.x + pm.width), min(y + height, pm.y + pm.height)

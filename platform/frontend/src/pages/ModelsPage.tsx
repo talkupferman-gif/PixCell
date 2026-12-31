@@ -53,7 +53,7 @@ function summaryFromHistory(entry: HistoryEntry, architecture: string, name: str
 
 export default function ModelsPage() {
   const [part1, setPart1] = useState<Model[]>([]);
-  const [part2Message, setPart2Message] = useState("");
+  const [part2, setPart2] = useState<Model[]>([]);
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
   const [openId, setOpenId] = useState("");
@@ -63,8 +63,8 @@ export default function ModelsPage() {
   async function refresh() {
     const a = await api<{ models: Model[] }>("/api/models?stage=part1");
     setPart1(a.models || []);
-    const b = await api<{ message?: string }>("/api/models?stage=part2");
-    setPart2Message(b.message || "Part 2 models are not available yet.");
+    const b = await api<{ models: Model[] }>("/api/models?stage=part2");
+    setPart2(b.models || []);
   }
 
   useEffect(() => {
@@ -114,7 +114,7 @@ export default function ModelsPage() {
     <main className="flow-page">
       <Link to="/">← Projects</Link>
       <h1>Models</h1>
-      <p className="muted">App-level registry. Part 1 = cell bounding boxes. Part 2 comes later.</p>
+      <p className="muted">App-level registry. Part 1 = cell bounding boxes. Part 2 = Cellpose-SAM morphology masks.</p>
       {error && <div className="status-pill bad">{error}</div>}
       {status && <div className="status-pill">{status}</div>}
 
@@ -178,7 +178,32 @@ export default function ModelsPage() {
 
       <section className="card">
         <h2>Part 2</h2>
-        <p className="muted">{part2Message}</p>
+        {!part2.length ? (
+          <p className="muted">No Part 2 models registered yet.</p>
+        ) : (
+          <ul className="stack-list">
+            {part2.map((m) => (
+              <li key={m.id} className="model-history-item">
+                <div className="model-row">
+                  <strong>{m.name}</strong>
+                  <span className="muted">{m.label || m.architecture}</span>
+                  {m.seed && <span className="muted">seed</span>}
+                  {!m.seed && <ScoreSummary metrics={m.metrics} />}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void api(`/api/models/part2/${m.id}`, { method: "DELETE" })
+                        .then(() => refresh())
+                        .catch((e) => setError(String(e.message || e)));
+                    }}
+                  >
+                    Delete
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
     </main>
   );

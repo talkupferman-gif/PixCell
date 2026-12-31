@@ -36,6 +36,10 @@ router = APIRouter(dependencies=[Depends(authorize_request)])
 
 @router.get("/models")
 def list_models(stage: Literal["part1", "part2"] = "part1", db: Session = Depends(get_db)):
+    if stage == "part2":
+        from annotator_platform.services.part2 import registry as part2_registry
+
+        return part2_registry.list_models(db)
     return registry.list_models(db, stage=stage)
 
 

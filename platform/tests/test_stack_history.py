@@ -30,7 +30,7 @@ def test_ten_actions_across_save(client, auth_header, fixture_dir):
     assert version["counts"]["cell_plane_masks"] == 6
     mask = client.get(base + f"/versions/{saved.json()['id']}/masks/{version['masks'][0]['id']}",
                       headers=auth_header)
-    assert mask.content.startswith(b"\x89PNG")
+    assert mask.content.startswith(b"\x93NUMPY")
 
 
 def test_save_rotation_and_restore(client, auth_header, fixture_dir):

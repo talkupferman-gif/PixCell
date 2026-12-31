@@ -98,6 +98,20 @@ function hyperparameterEntries(hp: Record<string, unknown> | null | undefined): 
   return Object.entries(hp).map(([key, value]) => [key, value == null ? "—" : String(value)]);
 }
 
+function nestedMetrics(metrics: unknown): Record<string, unknown> {
+  if (!metrics || typeof metrics !== "object") return {};
+  const row = metrics as Record<string, unknown>;
+  return row.metrics && typeof row.metrics === "object" ? (row.metrics as Record<string, unknown>) : row;
+}
+
+export function maskScores(metrics: unknown): { iou: number | null; dice: number | null } | null {
+  const nested = nestedMetrics(metrics);
+  const iou = asNumber(nested.iou);
+  const dice = asNumber(nested.dice);
+  if (iou == null && dice == null) return null;
+  return { iou, dice };
+}
+
 export function TrainComparison({
   summary,
   parentName,
@@ -110,6 +124,7 @@ export function TrainComparison({
   const metrics = summary.metrics || {};
   const parent = parentValidation(metrics);
   const child = childValidation(metrics);
+  const masks = maskScores(metrics);
   const history = Array.isArray(metrics.history) ? metrics.history : [];
   const datasetType = datasetTypeOf(metrics);
   const parentLabel = parentName || summary.parent_name || "Starting model";
@@ -127,35 +142,60 @@ export function TrainComparison({
         Dataset label: {datasetType}. Scores are software measurements, not a biology claim.
       </p>
 
-      {!child && <p className="muted">Child validation scores were not recorded for this run.</p>}
-      {!parent && <p className="muted">Parent baseline was unavailable, so only the new-run scores are shown.</p>}
+      {!child && !masks && <p className="muted">Child validation scores were not recorded for this run.</p>}
+      {!parent && !masks && <p className="muted">Parent baseline was unavailable, so only the new-run scores are shown.</p>}
 
-      <div className="train-compare-wrap">
-        <table className="train-compare-table">
-          <thead>
-            <tr>
-              <th>Metric</th>
-              <th>{parentLabel}</th>
-              <th>{childLabel}</th>
-              <th>Change</th>
-            </tr>
-          </thead>
-          <tbody>
-            {SCORE_ROWS.map((row) => {
-              const parentValue = parent ? asNumber(parent[row.key]) : null;
-              const childValue = child ? asNumber(child[row.key]) : null;
-              return (
-                <tr key={row.key}>
-                  <th scope="row">{row.label}</th>
-                  <td>{formatScore(parentValue, row.kind)}</td>
-                  <td>{formatScore(childValue, row.kind)}</td>
-                  <td>{formatDelta(parentValue, childValue, row.kind)}</td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
+      {masks && (
+        <div className="train-compare-wrap">
+          <table className="train-compare-table">
+            <thead>
+              <tr>
+                <th>Metric</th>
+                <th>{childLabel}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row">IoU</th>
+                <td>{formatScore(masks.iou)}</td>
+              </tr>
+              <tr>
+                <th scope="row">Dice</th>
+                <td>{formatScore(masks.dice)}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {!masks && (
+        <div className="train-compare-wrap">
+          <table className="train-compare-table">
+            <thead>
+              <tr>
+                <th>Metric</th>
+                <th>{parentLabel}</th>
+                <th>{childLabel}</th>
+                <th>Change</th>
+              </tr>
+            </thead>
+            <tbody>
+              {SCORE_ROWS.map((row) => {
+                const parentValue = parent ? asNumber(parent[row.key]) : null;
+                const childValue = child ? asNumber(child[row.key]) : null;
+                return (
+                  <tr key={row.key}>
+                    <th scope="row">{row.label}</th>
+                    <td>{formatScore(parentValue, row.kind)}</td>
+                    <td>{formatScore(childValue, row.kind)}</td>
+                    <td>{formatDelta(parentValue, childValue, row.kind)}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
 
       {history.length > 0 && (
         <div>
@@ -206,6 +246,14 @@ export function TrainComparison({
 }
 
 export function ScoreSummary({ metrics }: { metrics: unknown }) {
+  const masks = maskScores(metrics);
+  if (masks) {
+    return (
+      <span className="muted">
+        IoU {formatScore(masks.iou)} · Dice {formatScore(masks.dice)}
+      </span>
+    );
+  }
   const child = childValidation(metrics);
   if (!child) return <span className="muted">No validation scores yet</span>;
   return (

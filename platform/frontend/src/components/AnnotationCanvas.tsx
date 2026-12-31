@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import OpenSeadragon from "openseadragon";
 import { getToken } from "../lib/api";
+import { npyMaskToRgba, parseNpyMask } from "../lib/npyMask";
 
 export type ToolMode =
   | "draw"
@@ -1212,26 +1213,25 @@ export default function AnnotationCanvas(props: Props) {
         headers: { Authorization: `Bearer ${getToken()}` },
       });
       if (!response.ok) throw new Error("Mask load failed");
-      const image = await createImageBitmap(await response.blob());
+      const decoded = parseNpyMask(await response.arrayBuffer());
       const fill = document.createElement("canvas");
-      fill.width = image.width;
-      fill.height = image.height;
+      fill.width = decoded.width;
+      fill.height = decoded.height;
       const context = fill.getContext("2d")!;
-      context.drawImage(image, 0, 0);
-      const pixels = context.getImageData(0, 0, image.width, image.height).data;
+      const pixels = npyMaskToRgba(decoded);
       const outline = document.createElement("canvas");
-      outline.width = image.width;
-      outline.height = image.height;
+      outline.width = decoded.width;
+      outline.height = decoded.height;
       const color = cell.color || "#4FC3F7";
       const rgb = [1, 3, 5].map((offset) =>
         parseInt(color.slice(offset, offset + 2), 16),
       );
-      const colored = context.createImageData(image.width, image.height),
-        edge = context.createImageData(image.width, image.height);
+      const colored = context.createImageData(decoded.width, decoded.height),
+        edge = context.createImageData(decoded.width, decoded.height);
       let area = 0;
-      for (let y = 0; y < image.height; y++)
-        for (let x = 0; x < image.width; x++) {
-          const i = y * image.width + x;
+      for (let y = 0; y < decoded.height; y++)
+        for (let x = 0; x < decoded.width; x++) {
+          const i = y * decoded.width + x;
           if (!pixels[4 * i]) continue;
           area++;
           const offset = 4 * i;
@@ -1242,12 +1242,12 @@ export default function AnnotationCanvas(props: Props) {
           if (
             x === 0 ||
             y === 0 ||
-            x === image.width - 1 ||
-            y === image.height - 1 ||
+            x === decoded.width - 1 ||
+            y === decoded.height - 1 ||
             !pixels[4 * (i - 1)] ||
             !pixels[4 * (i + 1)] ||
-            !pixels[4 * (i - image.width)] ||
-            !pixels[4 * (i + image.width)]
+            !pixels[4 * (i - decoded.width)] ||
+            !pixels[4 * (i + decoded.width)]
           ) {
             edge.data[offset] = rgb[0];
             edge.data[offset + 1] = rgb[1];
@@ -1257,9 +1257,9 @@ export default function AnnotationCanvas(props: Props) {
         }
       context.putImageData(colored, 0, 0);
       outline.getContext("2d")!.putImageData(edge, 0, 0);
-      image.close();
       if (!canceled) {
-        propsRef.current.onMaskArea?.(area);
+        if (propsRef.current.selectedIds.includes(cell.id))
+          propsRef.current.onMaskArea?.(area);
         maskCache.current.set(cell.id, {
           key,
           fill,

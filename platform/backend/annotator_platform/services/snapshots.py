@@ -52,11 +52,11 @@ def _create_snapshot(
             select(CellPlaneMask).where(CellPlaneMask.cell_id == cell.id)
         ).all():
             stem = hashlib.sha256(f"{cell.id}:{pm.plane_id}".encode()).hexdigest()[:16]
-            rel = f"{stem}.png"
+            rel = f"{stem}.npy"
             shutil.copy2(pm.mask_path, masks_dir / rel)
             soma_rel = None
             if pm.soma_path and Path(pm.soma_path).is_file():
-                soma_rel = f"{stem}_soma.png"
+                soma_rel = f"{stem}_soma.npy"
                 shutil.copy2(pm.soma_path, masks_dir / soma_rel)
             planes.append(
                 {

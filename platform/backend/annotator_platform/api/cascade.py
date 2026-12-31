@@ -397,7 +397,7 @@ def export_stack(db, stack, output):
                             hashlib.sha256(
                                 f"{c.id}:{plane.id}:{key}".encode()
                             ).hexdigest()[:16]
-                            + ".png"
+                            + ".npy"
                         )
                         shutil.copyfile(source, output / name)
                         pr[key] = name

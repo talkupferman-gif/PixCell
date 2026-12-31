@@ -283,7 +283,7 @@ def build_segmenter_dataset(
             from .cell_export import mask_file
             mask_src = mask_file(folder, meta, key)
             if mask_src.is_file():
-                shutil.copyfile(mask_src, out / "masks" / f"{key}.png")
+                shutil.copyfile(mask_src, out / "masks" / f"{key}.npy")
 
         center_key = "000"
         center_plane_id = f"{cell.id}:{center_key}"
@@ -301,7 +301,7 @@ def build_segmenter_dataset(
         cell_planes = []
         for key in ordered_keys:
             plane_id = f"{cell.id}:{key}"
-            mask_rel = f"masks/{key}.png" if (out / "masks" / f"{key}.png").is_file() else None
+            mask_rel = f"masks/{key}.npy" if (out / "masks" / f"{key}.npy").is_file() else None
             if mask_rel is None and key == center_key:
                 raise ValueError(f"Cell {cell.id} is complete but has no center mask")
             if mask_rel:

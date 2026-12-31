@@ -218,6 +218,9 @@ MANAGER_ROUTES = {
     ("POST", "/projects/{project_id}/part1/train"),
     ("POST", "/part1/train/{train_id}/save"),
     ("POST", "/part1/train/{train_id}/discard"),
+    ("POST", "/projects/{project_id}/part2/train"),
+    ("POST", "/part2/train/{train_id}/save"),
+    ("POST", "/part2/train/{train_id}/discard"),
     ("POST", "/stacks/{stack_id}/part1/runs"),
     ("DELETE", "/part1/runs/{run_id}"),
     ("POST", "/stacks/{stack_id}/part1/runs/{run_id}/commit"),
@@ -793,7 +796,7 @@ def get_mask_file(
     if (
         len(relative.parts) < 4
         or relative.parts[0] != "masks"
-        or p.suffix.lower() != ".png"
+        or p.suffix.lower() != ".npy"
     ):
         raise HTTPException(403)
     stack = db.get(SourceStack, relative.parts[1])
@@ -806,7 +809,7 @@ def get_mask_file(
         raise HTTPException(403)
     if not p.is_file():
         raise HTTPException(404)
-    return FileResponse(p)
+    return FileResponse(p, media_type="application/x-npy")
 
 
 @router.post("/stacks/{stack_id}/ops")
@@ -1113,7 +1116,7 @@ def accept_suggestions(
     if path.is_dir():
         import zarr
         from annotator_platform.db.models import Cell, CellPlaneMask
-        from annotator_platform.services.masks import save_mask_png, mask_storage_path
+        from annotator_platform.services.masks import save_mask_npy, mask_storage_path
         from annotator_platform.services.colors import color_for_stable_id
 
         root = zarr.open_group(str(path), mode="r")
@@ -1164,7 +1167,7 @@ def accept_suggestions(
                     if not mask.any():
                         continue
                     dest = mask_storage_path(sset.stack_id, cell.id, planes[z0 + z].id)
-                    save_mask_png(mask, dest)
+                    save_mask_npy(mask, dest)
                     db.add(
                         CellPlaneMask(
                             cell_id=cell.id,

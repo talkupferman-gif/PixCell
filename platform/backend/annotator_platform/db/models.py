@@ -184,7 +184,7 @@ class CellPlaneMask(Base):
     y: Mapped[int] = mapped_column(Integer)
     width: Mapped[int] = mapped_column(Integer)
     height: Mapped[int] = mapped_column(Integer)
-    # RLE or PNG path under storage; for small ROIs we store PNG relative path
+    # NumPy .npy path under storage; for small ROIs we store the array path
     mask_path: Mapped[str] = mapped_column(String(1024))
     soma_path: Mapped[str | None] = mapped_column(String(1024), nullable=True)
     provenance: Mapped[str] = mapped_column(String(32), default="manual")

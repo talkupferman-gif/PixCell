@@ -239,7 +239,7 @@ def test_proposed_geometry_matches_committed_edit(client, auth_header, fixture_d
     mask = cell["mask"]
     x, y, w, h = meta["bounds_xywh"]
     expected = np.zeros((h, w), bool)
-    actual = np.asarray(Image.open(mask["mask_path"])) > 0
+    actual = np.load(mask["mask_path"], allow_pickle=False) > 0
     expected[
         mask["y"] - y : mask["y"] - y + mask["height"],
         mask["x"] - x : mask["x"] - x + mask["width"],

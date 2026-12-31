@@ -277,11 +277,9 @@ def proposal_mask_png(folder: Path, plane_index: int, cell_id: str) -> bytes:
             break
         ys, xs = np.where(plane_mask)
         crop = plane_mask[ys.min() : ys.max() + 1, xs.min() : xs.max() + 1]
-        image = np.zeros((*crop.shape, 4), np.uint8)
-        image[crop] = (255, 255, 255, 255)
-        buf = BytesIO()
-        Image.fromarray(image, mode="RGBA").save(buf, format="PNG")
-        return buf.getvalue()
+        from annotator_platform.services.masks import dump_mask_npy
+
+        return dump_mask_npy(crop)
     raise HTTPException(404, "Proposal cell is not on this plane")
 
 

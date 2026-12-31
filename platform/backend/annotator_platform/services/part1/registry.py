@@ -283,9 +283,9 @@ def _prefer_model(a: ModelRegistry, b: ModelRegistry) -> ModelRegistry:
 
 def list_models(db: Session, *, stage: str = STAGE) -> dict[str, Any]:
     if stage == "part2":
-        root = models_part2_root()
-        root.mkdir(parents=True, exist_ok=True)
-        return dict(stage="part2", families=[], models=[], message="Part 2 models are not available yet.")
+        from annotator_platform.services.part2.registry import list_models as list_part2
+
+        return list_part2(db)
     ensure_seed_models(db)
     ensure_published_models(db)
     chosen: dict[tuple[str, str], ModelRegistry] = {}

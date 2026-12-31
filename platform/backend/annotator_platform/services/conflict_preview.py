@@ -136,20 +136,13 @@ def render(db, stack_id, op_id, user_id, variant):
             )
             if right <= left or bottom <= top:
                 continue
-            image = Image.open(pm["mask_path"])
-            patch = (
-                np.asarray(
-                    image.crop(
-                        (
-                            left - pm["x"],
-                            top - pm["y"],
-                            right - pm["x"],
-                            bottom - pm["y"],
-                        )
-                    )
-                )
-                > 0
-            )
+            from annotator_platform.services.masks import load_mask_npy
+
+            image = load_mask_npy(Path(pm["mask_path"]))
+            patch = image[
+                top - pm["y"] : bottom - pm["y"],
+                left - pm["x"] : right - pm["x"],
+            ]
             mask[top - y : bottom - y, left - x : right - x] |= patch
     if variant == "proposed":
         from .masks import closed_loop_mask, branch_trace_mask, brush_stroke_mask

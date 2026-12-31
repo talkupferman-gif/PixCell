@@ -55,6 +55,12 @@ def create_and_submit_job(
             label = config.get("train_label") or job.id
             parent = train_part1_root()
             workdir = parent / label
+        elif config.get("stage") == "part2":
+            from annotator_platform.services.part2.paths import train_part2_root
+
+            label = config.get("train_label") or job.id
+            parent = train_part2_root()
+            workdir = parent / label
         elif settings.storage.six_folder_layout:
             parent = settings.storage_root.parent / "train"
             workdir = parent / job.id
@@ -109,7 +115,7 @@ def _refresh_job_status(db: Session, job: Job) -> Job:
             if not existing.get("_result_registered"):
                 if result["kind"] == "train":
                     # Part-1 fine-tunes wait for explicit Save / Discard in the Train UI.
-                    if existing.get("stage") == "part1" and existing.get("defer_publish"):
+                    if existing.get("stage") in {"part1", "part2"} and existing.get("defer_publish"):
                         summary = {
                             "architecture": result.get("architecture"),
                             "metrics": result.get("metrics"),
@@ -166,7 +172,7 @@ def _refresh_job_status(db: Session, job: Job) -> Job:
                             path=path,
                             job_id=job.id,
                         )
-                elif result["kind"] in {"dataset", "pseudo_labels", "cascade_predict"}:
+                elif result["kind"] in {"dataset", "pseudo_labels", "cascade_predict", "part2_predict"}:
                     pass
                 else:
                     raise ValueError("Unknown result kind")

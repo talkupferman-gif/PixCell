@@ -10,7 +10,7 @@ def test_real_export_and_loader(tmp_path):
     snap = tmp_path / "snapshot"
     (snap / "masks").mkdir(parents=True)
     mask = np.ones((8, 8), np.uint8) * 255
-    Image.fromarray(mask).save(snap / "masks" / "one.png")
+    np.save(snap / "masks" / "one.npy", (mask > 0).astype(np.uint8))
     (snap / "snapshot.json").write_text(
         json.dumps(
             {
@@ -21,7 +21,7 @@ def test_real_export_and_loader(tmp_path):
                         "grade": 5,
                         "soma_status": "unknown",
                         "planes": [
-                            {"plane_id": "p", "x": 3, "y": 4, "mask": "one.png"}
+                            {"plane_id": "p", "x": 3, "y": 4, "mask": "one.npy"}
                         ],
                     }
                 ],

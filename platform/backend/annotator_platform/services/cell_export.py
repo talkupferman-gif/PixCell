@@ -8,9 +8,12 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 from PIL import Image
 from sqlalchemy import select
 from sqlalchemy.orm import Session
+
+from annotator_platform.services.masks import dump_mask_npy, load_mask_npy, save_mask_npy
 
 from annotator_platform.config import get_settings
 from annotator_platform.db.models import SourceStack, StackPlane
@@ -97,7 +100,7 @@ def tight_bbox_crop(
 
 
 def remap_mask_from_centered_crop(
-    old_mask: Image.Image,
+    old_mask: np.ndarray,
     *,
     old_origin: list[int],
     bbox: list[int],
@@ -105,35 +108,41 @@ def remap_mask_from_centered_crop(
     paste_xy: list[int],
     content_wh: list[int],
     scale: float,
-) -> Image.Image:
+) -> np.ndarray:
     """Map a mask drawn on an older fixed-size crop onto the tight-bbox canvas."""
     x0, y0, x1, y1 = [int(v) for v in bbox]
     ox, oy = int(old_origin[0]), int(old_origin[1])
-    # Where the bbox sat inside the old centered crop.
     sx0 = x0 - ox
     sy0 = y0 - oy
     sx1 = x1 - ox
     sy1 = y1 - oy
-    old = old_mask.convert("L")
-    # Clip to old mask bounds.
-    sx0c = max(0, min(old.width, sx0))
-    sy0c = max(0, min(old.height, sy0))
-    sx1c = max(sx0c, min(old.width, sx1))
-    sy1c = max(sy0c, min(old.height, sy1))
+    old = np.asarray(old_mask) > 0
+    old_h, old_w = old.shape
+    sx0c = max(0, min(old_w, sx0))
+    sy0c = max(0, min(old_h, sy0))
+    sx1c = max(sx0c, min(old_w, sx1))
+    sy1c = max(sy0c, min(old_h, sy1))
+    out = np.zeros((size, size), dtype=np.uint8)
     if sx1c <= sx0c or sy1c <= sy0c:
-        return Image.new("L", (size, size), 0)
-    region = old.crop((sx0c, sy0c, sx1c, sy1c))
+        return out
+    region = old[sy0c:sy1c, sx0c:sx1c]
     target_w, target_h = int(content_wh[0]), int(content_wh[1])
-    if region.size != (target_w, target_h):
-        region = region.resize((target_w, target_h), Image.Resampling.NEAREST)
-    out = Image.new("L", (size, size), 0)
-    # Account for clipping offset inside the nominal bbox.
+    if region.shape != (target_h, target_w):
+        region_img = Image.fromarray((region.astype(np.uint8) * 255))
+        region_img = region_img.resize((target_w, target_h), Image.Resampling.NEAREST)
+        region = np.array(region_img) > 0
     dx = sx0c - sx0
     dy = sy0c - sy0
     if abs(scale - 1.0) < 1e-9:
-        out.paste(region, (int(paste_xy[0]) + dx, int(paste_xy[1]) + dy))
+        px = int(paste_xy[0]) + dx
+        py = int(paste_xy[1]) + dy
     else:
-        out.paste(region, (int(paste_xy[0]), int(paste_xy[1])))
+        px = int(paste_xy[0])
+        py = int(paste_xy[1])
+    y_end = min(size, py + region.shape[0])
+    x_end = min(size, px + region.shape[1])
+    if y_end > py and x_end > px:
+        out[py:y_end, px:x_end] = region[: y_end - py, : x_end - px].astype(np.uint8)
     return out
 
 
@@ -214,17 +223,17 @@ def _write_cell_folder(
             previous_mask = mask_file(folder, old_meta, key)
             if not previous_mask.is_file() or not old_origin:
                 continue
-            with Image.open(previous_mask) as old_mask:
-                remapped = remap_mask_from_centered_crop(
-                    old_mask,
-                    old_origin=list(old_origin),
-                    bbox=list(box),
-                    size=crop_size,
-                    paste_xy=paste_xy,
-                    content_wh=content_wh,
-                    scale=scale,
-                )
-            remapped.save(previous_mask)
+            old_mask = load_mask_npy(previous_mask)
+            remapped = remap_mask_from_centered_crop(
+                old_mask,
+                old_origin=list(old_origin),
+                bbox=list(box),
+                size=crop_size,
+                paste_xy=paste_xy,
+                content_wh=content_wh,
+                scale=scale,
+            )
+            save_mask_npy(remapped, previous_mask)
 
     meta = {
         "format": "astroseg-cell-set",
@@ -255,8 +264,10 @@ def mask_file(folder: Path, meta: dict, plane: str) -> Path:
     if current:
         if Path(current).name != current:
             raise ValueError("Invalid mask filename")
+        if Path(current).suffix.lower() != ".npy":
+            return folder / "masks" / plane / f"{Path(current).stem}.npy"
         return folder / "masks" / plane / current
-    return folder / "mask" / f"{plane}.png"
+    return folder / "mask" / f"{plane}.npy"
 
 
 def store_mask(folder: Path, meta: dict, key: str, data: bytes):
@@ -267,11 +278,11 @@ def store_mask(folder: Path, meta: dict, key: str, data: bytes):
     old = mask_file(folder, meta, key)
     if not versions and old.is_file():
         from shutil import copy2
-        copy2(old, directory / "v001.png")
-        versions.append("v001.png")
+        copy2(old, directory / "v001.npy")
+        versions.append("v001.npy")
     sequence = meta.setdefault("mask_sequence", {})
     sequence[key] = int(sequence.get(key, len(versions))) + 1
-    name = f"v{sequence[key]:03d}.png" if data else None
+    name = f"v{sequence[key]:03d}.npy" if data else None
     if name:
         (directory / name).write_bytes(data)
     versions.append(name)
@@ -280,6 +291,7 @@ def store_mask(folder: Path, meta: dict, key: str, data: bytes):
         if expired:
             (directory / expired).unlink(missing_ok=True)
     meta.setdefault("current_mask", {})[key] = name
+    (folder / "mask" / f"{key}.npy").unlink(missing_ok=True)
     (folder / "mask" / f"{key}.png").unlink(missing_ok=True)
     temp = folder / f".meta-{uuid.uuid4().hex}.json"
     temp.write_text(json.dumps(meta, indent=2), encoding="utf-8")
@@ -380,7 +392,7 @@ def fork_cell_folder(cell, *, recropping=False):
 
     def copy_asset(src, dst):
         # Metadata and crops have legacy writers that write in place.
-        if not recropping and Path(src).suffix.lower() == ".png":
+        if not recropping and Path(src).suffix.lower() in {".png", ".npy"}:
             try:
                 os.link(src, dst)
                 return dst

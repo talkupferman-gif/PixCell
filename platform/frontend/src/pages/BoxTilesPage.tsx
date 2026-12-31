@@ -162,12 +162,7 @@ export default function BoxTilesPage() {
 
   const selectedBox = boxes.find((b) => b.id === selected);
 
-  const gridMeta = useMemo(() => {
-    const cols = tiles.reduce((m, t) => Math.max(m, t.col + 1), 0);
-    const rows = tiles.reduce((m, t) => Math.max(m, t.row + 1), 0);
-    const byKey = new Map(tiles.map((t) => [`${t.col},${t.row}`, t]));
-    return { cols, rows, byKey };
-  }, [tiles]);
+  const boardCols = 15;
 
   const completeCount = tiles.filter((t) => t.complete).length;
   const startedCount = tiles.filter((t) => !t.complete && (t.boxes?.length ?? t.box_count ?? 0) > 0).length;
@@ -664,38 +659,32 @@ export default function BoxTilesPage() {
       {status && !activeId && <div className="status-pill" style={{ margin: "0.5rem 0" }}>{status}</div>}
 
       <section className="tiles-board-wrap">
-        {gridMeta.cols > 0 && gridMeta.rows > 0 ? (
+        {orderedTiles.length > 0 ? (
           <div
             className="tiles-board"
             style={{
-              gridTemplateColumns: `repeat(${gridMeta.cols}, minmax(0, 1fr))`,
+              gridTemplateColumns: `repeat(${Math.min(boardCols, orderedTiles.length)}, minmax(0, 1fr))`,
             }}
           >
-            {Array.from({ length: gridMeta.rows }, (_, row) =>
-              Array.from({ length: gridMeta.cols }, (_, col) => {
-                const t = gridMeta.byKey.get(`${col},${row}`);
-                if (!t) {
-                  return <div key={`${col}-${row}`} className="tile-cell empty" />;
-                }
-                const nBoxes = t.boxes?.filter((b) => !b.deleted).length ?? t.box_count ?? 0;
-                const state = t.complete ? "complete" : nBoxes > 0 ? "started" : "todo";
-                return (
-                  <button
-                    key={t.id}
-                    type="button"
-                    className={`tile-cell ${state}`}
-                    onClick={() => setActiveId(t.id)}
-                  >
-                    <span className="tile-cell-coord">
-                      {t.col},{t.row}
-                    </span>
-                    <span className="tile-cell-stat">
-                      {t.complete ? "Done" : nBoxes ? `${nBoxes} box${nBoxes === 1 ? "" : "es"}` : "Open"}
-                    </span>
-                  </button>
-                );
-              }),
-            )}
+            {orderedTiles.map((t) => {
+              const nBoxes = t.boxes?.filter((b) => !b.deleted).length ?? t.box_count ?? 0;
+              const state = t.complete ? "complete" : nBoxes > 0 ? "started" : "todo";
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  className={`tile-cell ${state}`}
+                  onClick={() => setActiveId(t.id)}
+                >
+                  <span className="tile-cell-coord">
+                    {t.col},{t.row}
+                  </span>
+                  <span className="tile-cell-stat">
+                    {t.complete ? "Done" : nBoxes ? `${nBoxes} box${nBoxes === 1 ? "" : "es"}` : "Open"}
+                  </span>
+                </button>
+              );
+            })}
           </div>
         ) : (
           <p className="muted">No tiles for this plane yet.</p>

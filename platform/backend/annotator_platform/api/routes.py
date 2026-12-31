@@ -69,7 +69,7 @@ from annotator_platform.services.paths import (
     resolve_project_slide_path,
     resolve_under_permitted,
 )
-from annotator_platform.services.slides import get_slide_service
+from annotator_platform.services.slides import TILE_JPEG_KWARGS, get_slide_service
 from annotator_platform.services.snapshots import create_snapshot
 
 
@@ -1293,12 +1293,12 @@ def pyramid_tile(
             path, info, (x0, y0, x0 + ow * scale, y0 + oh * scale), (ow, oh)
         )
     else:
-        data = service.read_tile(
+        image = service.read_crop(
             path, chosen, int(column * tile * scale / down),
-            int(row * tile * scale / down), rw, rh, "png",
+            int(row * tile * scale / down), rw, rh,
         )
-        with Image.open(io.BytesIO(data)) as source:
-            image = source.resize((ow, oh), Image.Resampling.LANCZOS)
+        if image.size != (ow, oh):
+            image = image.resize((ow, oh), Image.Resampling.LANCZOS)
     buffer = io.BytesIO()
-    image.save(buffer, format="JPEG", quality=85)
+    image.save(buffer, **TILE_JPEG_KWARGS)
     return Response(buffer.getvalue(), media_type="image/jpeg")

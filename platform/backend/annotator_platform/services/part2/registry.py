@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import shutil
 import uuid
 from datetime import datetime
@@ -21,15 +22,32 @@ STAGE = "part2"
 FAMILY = "cellpose-sam"
 SEED_NAME = "cpsam"
 WEIGHTS_NAME = "cpsam"
+MIN_WEIGHT_BYTES = 1_000_000
+BUILTIN_SEEDS = ("cpsam", "cpsam_v2")
+PLACEHOLDER_MARKERS = (
+    b"cpsam-seed-placeholder",
+    b"pixcell-part2-stub-checkpoint",
+    b"pixcell-part2-trained",
+)
 
 
 def _digest_bytes(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+_DIGEST_CACHE: dict[tuple[str, int, int], str] = {}
+
+
 def _digest(path: Path) -> str:
+    stat = path.stat()
+    key = (str(path.resolve()), int(stat.st_mtime_ns), int(stat.st_size))
+    cached = _DIGEST_CACHE.get(key)
+    if cached:
+        return cached
     with path.open("rb") as fh:
-        return hashlib.file_digest(fh, "sha256").hexdigest()
+        digest = hashlib.file_digest(fh, "sha256").hexdigest()
+    _DIGEST_CACHE[key] = digest
+    return digest
 
 
 def _metrics(model: ModelRegistry) -> dict[str, Any]:
@@ -63,17 +81,49 @@ def family_listing() -> list[dict[str, Any]]:
     ]
 
 
+def _usable_weights(path: Path) -> bool:
+    try:
+        if not path.is_file() or path.stat().st_size < MIN_WEIGHT_BYTES:
+            return False
+        with path.open("rb") as fh:
+            head = fh.read(64)
+    except OSError:
+        return False
+    return not any(head.startswith(marker) for marker in PLACEHOLDER_MARKERS)
+
+
+def _cellpose_models_dir() -> Path:
+    configured = os.environ.get("CELLPOSE_LOCAL_MODELS_PATH", "").strip()
+    if configured:
+        return Path(configured)
+    return Path.home() / ".cellpose" / "models"
+
+
+def _cached_seed_weights() -> Path | None:
+    root = _cellpose_models_dir()
+    for name in BUILTIN_SEEDS:
+        candidate = root / name
+        if _usable_weights(candidate):
+            return candidate
+    return None
+
+
 def _seed_checkpoint() -> tuple[Path, str]:
     runtime = seed_runtime_root()
     if runtime:
-        for name in (WEIGHTS_NAME, "cpsam.pt", "cpsam.pth"):
+        for name in (WEIGHTS_NAME, "cpsam_v2", "cpsam.pt", "cpsam.pth"):
             candidate = runtime / name
-            if candidate.is_file():
+            if _usable_weights(candidate):
                 return candidate, _digest(candidate)
     root = models_part2_root()
     root.mkdir(parents=True, exist_ok=True)
     stub = root / SEED_NAME / WEIGHTS_NAME
     stub.parent.mkdir(parents=True, exist_ok=True)
+    if _usable_weights(stub):
+        return stub, _digest(stub)
+    cached = _cached_seed_weights()
+    if cached is not None:
+        return cached, _digest(cached)
     if not stub.is_file():
         stub.write_bytes(b"cpsam-seed-placeholder")
         manifest = {
@@ -90,14 +140,28 @@ def _seed_checkpoint() -> tuple[Path, str]:
     return stub, _digest(stub)
 
 
+def _refresh_seed_row(row: ModelRegistry, path: Path, sha: str) -> None:
+    meta = _metrics(row)
+    current = Path(row.checkpoint_path) if row.checkpoint_path else None
+    if current and _usable_weights(current) and str(current) == str(path) and meta.get("sha256") == sha:
+        return
+    if current and _usable_weights(current) and not _usable_weights(path):
+        return
+    row.checkpoint_path = str(path)
+    meta.update(sha256=sha, seed=True, stage=STAGE, family=FAMILY, finetunable=True)
+    row.metrics_json = json.dumps(meta)
+
+
 def ensure_seed_models(db: Session) -> None:
     path, sha = _seed_checkpoint()
-    existing_seed = False
+    existing = None
     for row in db.scalars(select(ModelRegistry).where(ModelRegistry.architecture == FAMILY)):
         if _metrics(row).get("seed"):
-            existing_seed = True
+            existing = row
             break
-    if existing_seed:
+    if existing is not None:
+        _refresh_seed_row(existing, path, sha)
+        db.commit()
         return
     ident = str(uuid.uuid5(uuid.NAMESPACE_URL, f"pixcell/part2/seed/{FAMILY}/{sha}"))
     if db.get(ModelRegistry, ident) is not None:
@@ -205,8 +269,19 @@ def model_runtime_config(db: Session, model_id: str) -> dict[str, Any]:
     model = get_model(db, model_id)
     meta = _metrics(model)
     runtime = seed_runtime_root()
+    checkpoint = model.checkpoint_path
+    if is_seed(model):
+        ensure_seed_models(db)
+        model = get_model(db, model_id)
+        meta = _metrics(model)
+        checkpoint = model.checkpoint_path
+        current = Path(checkpoint) if checkpoint else None
+        if current is None or not _usable_weights(current):
+            path, sha = _seed_checkpoint()
+            checkpoint = str(path)
+            meta = {**meta, "sha256": sha}
     return dict(
-        checkpoint=model.checkpoint_path,
+        checkpoint=checkpoint,
         model_id=model.id,
         model_name=model.name,
         sha256=meta.get("sha256"),

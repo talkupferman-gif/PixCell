@@ -13,6 +13,14 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+MIN_WEIGHT_BYTES = 1_000_000
+BUILTIN_SEEDS = ("cpsam", "cpsam_v2")
+PLACEHOLDER_MARKERS = (
+    b"cpsam-seed-placeholder",
+    b"pixcell-part2-stub-checkpoint",
+    b"pixcell-part2-trained",
+)
+
 
 def stub_enabled() -> bool:
     if os.environ.get("PIXCELL_PART2_STUB", "").strip() in {"1", "true", "yes"}:
@@ -72,16 +80,58 @@ def load_crop(path: Path) -> np.ndarray:
         return np.asarray(image.convert("RGB"))
 
 
+def cellpose_models_dir() -> Path:
+    configured = os.environ.get("CELLPOSE_LOCAL_MODELS_PATH", "").strip()
+    if configured:
+        return Path(configured)
+    return Path.home() / ".cellpose" / "models"
+
+
+def weights_usable(path: str | Path | None) -> bool:
+    if not path:
+        return False
+    candidate = Path(path)
+    try:
+        if not candidate.is_file() or candidate.stat().st_size < MIN_WEIGHT_BYTES:
+            return False
+        with candidate.open("rb") as fh:
+            head = fh.read(64)
+    except OSError:
+        return False
+    return not any(head.startswith(marker) for marker in PLACEHOLDER_MARKERS)
+
+
+def resolve_pretrained_model(checkpoint: str | Path | None = None) -> str:
+    """Return a Cellpose model name or a real weights path.
+
+    Registry seeds may still point at the 22-byte placeholder written when the
+    Part-2 runtime was missing. Cellpose then tries to unpickle that file and
+    the GPU job fails. Prefer a usable checkpoint, then cached official seeds.
+    """
+    if checkpoint:
+        raw = str(checkpoint)
+        if raw in BUILTIN_SEEDS:
+            cached = cellpose_models_dir() / raw
+            if weights_usable(cached):
+                return str(cached)
+            return raw
+        if weights_usable(raw):
+            return raw
+    cache = cellpose_models_dir()
+    for name in BUILTIN_SEEDS:
+        cached = cache / name
+        if weights_usable(cached):
+            return str(cached)
+    return "cpsam_v2"
+
+
 def segment_crop(image: np.ndarray, checkpoint: str | Path | None = None) -> np.ndarray:
     image = np.asarray(image)
     if stub_enabled():
         return stub_center_mask(image)
     from cellpose import models
 
-    model_name = "cpsam"
-    if checkpoint:
-        model_name = str(checkpoint)
-    model = models.CellposeModel(gpu=_cuda(), pretrained_model=model_name)
+    model = models.CellposeModel(gpu=_cuda(), pretrained_model=resolve_pretrained_model(checkpoint))
     result = model.eval(image)
     labels = result[0] if isinstance(result, (tuple, list)) else result
     return keep_center_instance(np.asarray(labels))
@@ -129,7 +179,7 @@ def train_from_pairs(
         return checkpoint
     from cellpose import models, train
 
-    model = models.CellposeModel(gpu=_cuda(), pretrained_model=str(parent or "cpsam"))
+    model = models.CellposeModel(gpu=_cuda(), pretrained_model=resolve_pretrained_model(parent))
     images = [pair[0] for pair in pairs]
     labels = [np.asarray(pair[1]) > 0 for pair in pairs]
     train.train_seg(

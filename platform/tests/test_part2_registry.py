@@ -67,6 +67,50 @@ def test_part2_seed_listed(client, auth_header):
     assert any(row["name"] == "cpsam" for row in body["models"])
 
 
+def test_part2_seed_ignores_placeholder_when_cache_exists(client, auth_header, tmp_path, monkeypatch):
+    cache = tmp_path / "cellpose-models"
+    cache.mkdir()
+    weights = cache / "cpsam_v2"
+    weights.write_bytes(b"w" * 1_000_000)
+    monkeypatch.setenv("CELLPOSE_LOCAL_MODELS_PATH", str(cache))
+    from annotator_platform.db.session import SessionLocal
+    from annotator_platform.services.part2 import registry
+
+    db = SessionLocal()
+    try:
+        listed = registry.list_models(db)
+        seed = next(row for row in listed["models"] if row["name"] == "cpsam")
+        assert seed["checkpoint_path"] == str(weights)
+        cfg = registry.model_runtime_config(db, seed["id"])
+        assert cfg["checkpoint"] == str(weights)
+    finally:
+        db.close()
+
+
+def test_part2_seed_prefers_installed_project_weights(client, auth_header, tmp_path, monkeypatch):
+    cache = tmp_path / "cellpose-models"
+    cache.mkdir()
+    cached = cache / "cpsam_v2"
+    cached.write_bytes(b"c" * 1_000_000)
+    monkeypatch.setenv("CELLPOSE_LOCAL_MODELS_PATH", str(cache))
+    from annotator_platform.db.session import SessionLocal
+    from annotator_platform.services.part1.paths import models_part2_root
+    from annotator_platform.services.part2 import registry
+
+    seed_path = models_part2_root() / "cpsam" / "cpsam"
+    seed_path.parent.mkdir(parents=True, exist_ok=True)
+    seed_path.write_bytes(b"s" * 1_000_000)
+    db = SessionLocal()
+    try:
+        listed = registry.list_models(db)
+        seed = next(row for row in listed["models"] if row["name"] == "cpsam")
+        assert seed["checkpoint_path"] == str(seed_path)
+        cfg = registry.model_runtime_config(db, seed["id"])
+        assert cfg["checkpoint"] == str(seed_path)
+    finally:
+        db.close()
+
+
 def test_part2_run_proposal_accept(client, auth_header, fixture_dir, monkeypatch):
     monkeypatch.setenv("PIXCELL_PART2_STUB", "1")
     os.environ["PIXCELL_PART2_STUB"] = "1"

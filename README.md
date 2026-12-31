@@ -1,6 +1,6 @@
 # PixCell
 
-PixCell contains the annotation web app, AstroSeg package and Windows launcher. On the cluster, edit code in `development/`. Users run `current -> main/`. Annotations and configuration live in `data/`, published weights in `models/`, and slim platform snapshots in `versions/`. See [the cluster layout and release commands](LAYOUT.md).
+PixCell contains the annotation web app (browser title PixCell), AstroSeg package and Windows launcher. On the cluster, edit code in `development/`. Users run `current -> main/`. Annotations and configuration live in `data/`, published weights in `models/`, and slim platform snapshots in `versions/`. See [the cluster layout and release commands](LAYOUT.md).
 
 ## Layout
 

@@ -1132,7 +1132,7 @@ export default function AnnotationCanvas(props: Props) {
         ctx.lineTo(points[1].x, points[1].y);
         ctx.stroke();
         const label = `${length.toFixed(1)} px`;
-        ctx.font = "600 13px IBM Plex Sans, Segoe UI, sans-serif";
+        ctx.font = "600 13px Segoe UI, system-ui, sans-serif";
         ctx.textAlign = "center";
         ctx.textBaseline = "bottom";
         ctx.lineWidth = 3;

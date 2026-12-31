@@ -434,7 +434,7 @@ export default function MorphologyPage() {
       {error && <div className="status-pill bad">{error}</div>}
       {status && <div className="status-pill ok">{status}</div>}
 
-      <details className="project-tools guest-hidden"><summary>Import cell folder</summary><form onSubmit={doImport} style={{ display: "grid", gap: 8, maxWidth: 720 }}>
+      <details className="project-tools guest-hidden"><summary>Import cell folder</summary><form className="create-form" onSubmit={doImport}>
         
         <input
           value={importPath}

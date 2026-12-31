@@ -93,7 +93,7 @@ export default function LifImportForm({
   }
 
   return (
-    <form className="card" style={{ display: "grid", gap: "0.5rem", maxWidth: 720 }} onSubmit={(e) => void submit(e)}>
+    <form className="card create-form" onSubmit={(e) => void submit(e)}>
       <h3>{mode === "create" ? "Create project from a LIF file" : "Import another LIF file"}</h3>
       <p className="help">
         The original LIF stays read-only. PixCell converts stacks into this project and opens the instance-mask
@@ -102,9 +102,8 @@ export default function LifImportForm({
       {mode === "create" && (
         <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Project name" required />
       )}
-      <div style={{ display: "flex", gap: "0.5rem" }}>
+      <div className="browse-row">
         <input
-          style={{ flex: 1 }}
           value={lifPath}
           onChange={(e) => setLifPath(e.target.value)}
           placeholder="LIF file path"

@@ -63,11 +63,20 @@ export default function LoginPage() {
     }
   }
 
-  if (connecting) return <p role="status" className="login card">Signing in through SSH…</p>;
+  if (connecting) {
+    return (
+      <div className="login-shell">
+        <p role="status" className="login card">
+          Signing in through SSH…
+        </p>
+      </div>
+    );
+  }
 
   return (
+    <div className="login-shell">
     <form className="login card" onSubmit={onSubmit}>
-      <h1 className="brand">{signup ? "Create your AstroSeg account" : "AstroSeg Annotator"}</h1>
+      <h1 className="brand">{signup ? "Create your PixCell account" : "PixCell"}</h1>
       <p className="muted">Cluster annotation for SVS focal stacks</p>
       <input value={username} onChange={(e) => setUsername(e.target.value)} placeholder="Username" autoComplete="username" required />
       <input
@@ -89,5 +98,6 @@ export default function LoginPage() {
         {!signup && <button type="button" disabled={busy} onClick={()=>authenticate("guest")}>Continue as guest</button>}
       </>}
     </form>
+    </div>
   );
 }

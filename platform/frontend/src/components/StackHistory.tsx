@@ -37,12 +37,13 @@ function SavedPlane({ review, endpoint }: { review: Review; endpoint: string }) 
       {review.planes.map(row => <option key={row.id} value={row.id}>{row.filename || row.id}</option>)}
     </select></label>
     <svg aria-label="Saved annotations" viewBox={`0 0 ${plane.width || 1} ${plane.height || 1}`}
-      style={{height: 240, maxWidth: "100%", background: "#17212d"}}>
+      className="history-preview"
+      style={{height: 240, maxWidth: "100%", background: "#000"}}>
       {review.masks.filter(row => row.plane_id === planeId && urls[row.id]).map(row =>
         <image key={row.id} href={urls[row.id]} x={row.x} y={row.y} width={row.width} height={row.height}/>)}
       {review.boxes.filter(row => row.plane_id === planeId).flatMap(row => row.boxes.filter(box => !box.deleted)).map(box =>
         <rect key={box.id} x={box.xyxy[0]} y={box.xyxy[1]} width={box.xyxy[2] - box.xyxy[0]}
-          height={box.xyxy[3] - box.xyxy[1]} fill="none" stroke="#60c7ee" vectorEffect="non-scaling-stroke"/>)}
+          height={box.xyxy[3] - box.xyxy[1]} fill="none" stroke="#7dcea0" vectorEffect="non-scaling-stroke"/>)}
     </svg>
   </div>;
 }
@@ -108,7 +109,7 @@ export default function StackHistory({ stackId, compact }: { stackId: string; co
   }, [submit]);
 
   if (isGuest()) return null;
-  return <section aria-label="Stack history">
+  return <section className="stack-history" aria-label="Stack history">
     {!compact && <button onClick={() => submit("")}>Save stack</button>}
     <button disabled={!history?.undo} onClick={() => submit("/undo")}>Undo</button>
     <button disabled={!history?.redo} onClick={() => submit("/redo")}>Redo</button>

@@ -57,13 +57,13 @@ export default function JobsPage() {
   }
 
   return (
-    <div style={{ padding: "1rem", display: "grid", gap: "1rem" }}>
+    <main className="flow-page">
       <Link to={`/projects/${projectId}`}>← Project</Link>
-      <h2>Jobs, models, experiments</h2>
+      <h1>Jobs, models, experiments</h1>
       <DatasetWizard projectId={projectId!} onSubmitted={refresh}/>
       <section className="card"><h3>Prediction and pseudo-labels</h3><select value={predictionModel} onChange={e=>setPredictionModel(e.target.value)}><option value="">Choose model</option>{volumeModels.map(m=><option key={m.id} value={m.id}>{m.name}</option>)}</select><input placeholder="Target stack ID" value={targetStack} onChange={e=>setTargetStack(e.target.value)}/><input placeholder="Reviewed stack manifest.json in storage" value={manifest} onChange={e=>setManifest(e.target.value)}/><input placeholder="Optional region IDs, comma-separated; empty means full stack" value={regionIds} onChange={e=>setRegionIds(e.target.value)}/><input placeholder="Optional validation calibration.json (required for persistent pseudo-labels)" value={calibration} onChange={e=>setCalibration(e.target.value)}/><button disabled={!predictionModel||!manifest||!targetStack} onClick={()=>submit(`/api/projects/${projectId}/jobs/predict`,{model_id:predictionModel,stack_id:targetStack,manifest_json:manifest,calibration:calibration||null,scope:regionIds?'work_regions':'stack',work_region_ids:regionIds.split(',').map(v=>v.trim()).filter(Boolean)})}>Queue prediction suggestions</button><button disabled={!predictionModel||!unlabeled||!calibration} onClick={()=>submit(`/api/projects/${projectId}/jobs/pseudo-labels`,{model_id:predictionModel,dataset_json:unlabeled,confidence:.9,calibration})}>Generate versioned pseudo-label dataset</button></section>
 
-      <section className="card" style={{ display: "grid", gap: "0.5rem", maxWidth: 640 }}>
+      <section className="card jobs-section">
         <h3>Train AstroSeg (frozen snapshot)</h3>
         <select value={snapshotId} onChange={(e) => setSnapshotId(e.target.value)}>
           {snapshots.map((s) => (
@@ -97,9 +97,9 @@ export default function JobsPage() {
 
       <section className="card">
         <h3>Jobs</h3>
-        <ul style={{ listStyle: "none", padding: 0, margin: 0 }}>
+        <ul className="stack-list">
           {jobs.map((j) => (
-            <li key={j.id} style={{ marginBottom: "0.75rem" }}>
+            <li key={j.id}>
               <JobStatusPanel
                 job={{ ...j, error: j.error || j.error_message }}
                 title={`${j.kind}${j.detector_family ? ` · ${j.detector_family}` : ""}`}
@@ -110,7 +110,6 @@ export default function JobsPage() {
                     )}
                     {j.status === "running" || j.status === "queued" || j.status === "waiting" ? (
                       <button
-                        style={{ marginLeft: 8 }}
                         onClick={() => api(`/api/jobs/${j.id}/cancel`, { method: "POST" }).then(refresh)}
                       >
                         Cancel
@@ -135,7 +134,7 @@ export default function JobsPage() {
           {!models.length && <li className="muted">No registered models yet</li>}
         </ul>
       </section>
-    </div>
+    </main>
   );
 }
 

@@ -2,8 +2,8 @@ import { Link } from "react-router-dom";
 
 export default function HelpPage() {
   return (
-    <div style={{ padding: "1rem", maxWidth: 720, display: "grid", gap: "1rem" }}>
-      <h2>Simple two-model workflow</h2>
+    <main className="flow-page">
+      <h1>PixCell workflow</h1>
       <ol>
         <li>
           Register a project pointing at a folder of SVS files in z-order. Choose the Model 1 tile
@@ -22,11 +22,16 @@ export default function HelpPage() {
           <strong>Train</strong>: pick complete tiles to train the detector, or complete cell folders
           to train the morphology model. The two trainings are independent.
         </li>
+        <li>
+          Review saved detector models on <Link to="/models">Models</Link>, including later Save
+          history. Use Jobs on the project page to follow cluster training and related jobs.
+        </li>
       </ol>
       <p className="muted">
-        Classic workspace and legacy two-stage pages remain linked from the project page for rollback.
+        Hand annotation on a tile or cell crop is unchanged: pan and zoom the image, draw boxes or
+        masks, then mark the item complete.
       </p>
       <Link to="/">← Projects</Link>
-    </div>
+    </main>
   );
 }

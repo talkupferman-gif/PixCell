@@ -1,6 +1,6 @@
 import StackHistory from "./components/StackHistory";
 import { lazy, Suspense } from "react";
-import { Link, Navigate, Route, Routes, useLocation, useParams } from "react-router-dom";
+import { Link, Navigate, NavLink, Route, Routes, useLocation, useParams } from "react-router-dom";
 import { getToken, isGuest, setToken } from "./lib/api";
 import LoginPage from "./pages/LoginPage";
 import GalleryPage from "./pages/GalleryPage";
@@ -40,12 +40,16 @@ function Shell({ children }: { children: React.ReactNode }) {
   return (
     <div className={isGuest() ? "app-shell guest-session" : "app-shell"}>
       <header className="topbar">
-        <div className="brand">AstroSeg Annotator</div>
+        <Link to="/" className="brand">
+          PixCell
+        </Link>
         {authed && (
           <>
-            <Link to="/">Projects</Link>
-            <Link to="/models">Models</Link>
-            <Link to="/help">Help</Link>
+            <NavLink to="/" end>
+              Projects
+            </NavLink>
+            <NavLink to="/models">Models</NavLink>
+            <NavLink to="/help">Help</NavLink>
             {isGuest() && <Link to="/login">Guest · Create account</Link>}
             <button
               onClick={() => {

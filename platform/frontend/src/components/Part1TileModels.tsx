@@ -276,8 +276,8 @@ export function Part1TileModels({
         {toolbarExtra}
       </div>
       {open && (
-        <div className="card tile-models-drawer" style={{ display: "grid", gap: "0.5rem" }}>
-          <div style={{ display: "flex", gap: "0.5rem" }}>
+        <div className="card tile-models-drawer train-section">
+          <div className="save-row">
             <button type="button" className={tab === "run" ? "active" : ""} onClick={() => setTab("run")}>
               Run on this tile
             </button>
@@ -330,7 +330,7 @@ export function Part1TileModels({
                       onChange={(e) => setThreshold(Number(e.target.value))}
                     />
                   </label>
-                  <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+                  <div className="save-row">
                     <button type="button" disabled={busy || complete || !runId} onClick={() => void commitTile()}>
                       Commit all on tile
                     </button>

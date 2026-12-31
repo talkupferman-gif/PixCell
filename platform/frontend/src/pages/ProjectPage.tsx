@@ -140,19 +140,18 @@ export default function ProjectPage() {
     <Link to={view?home:"/"}>{view?"← "+project.name:"← Projects"}</Link>
     <h1>{view==="add"?"Add stack":view==="boxes"?"Choose a stack":project.name}</h1>
     {error&&<div role="alert">{error}</div>}
-    {view==="add"?(<form className="card" onSubmit={e=>createStack(e).catch(err=>setError(err.message))} style={{ display: "grid", gap: "0.5rem" }}>
+    {view==="add"?(<form className="card stack-form" onSubmit={e=>createStack(e).catch(err=>setError(err.message))}>
         <label htmlFor="stack-name">Stack name</label>
         <input id="stack-name" value={name} onChange={(e) => setName(e.target.value)} />
         {files.map((f) => (
-          <label key={f.path} style={{ display: "flex", gap: "0.5rem", alignItems: "center" }}>
+          <label key={f.path} className="plane-file-row">
             <input
               type="checkbox"
               checked={selected.includes(f.name)}
               onChange={() => toggle(f.path, f.name)}
             />
-            <span style={{ flex: 1 }}>{f.name}</span>
+            <span>{f.name}</span>
             <input
-              style={{ width: 100 }}
               placeholder="z µm"
               value={zValues[f.name] || ""}
               onChange={(e) => setZValues({ ...zValues, [f.name]: e.target.value })}
@@ -165,7 +164,12 @@ export default function ProjectPage() {
         </button>
       </form>)
     :view==="boxes"?<>{stackList(false)}{!project.stacks.length&&<p>Add a stack to start annotating boxes.</p>}<Link className="guest-hidden" to={home+"?view=add"}>Add stack</Link></>
-    :<><div className="workflow-choices">
+    :<><div className="page-actions guest-hidden">
+      <Link to={home + "/train"}>Train models</Link>
+      <Link to="/models">Models</Link>
+      <Link to={home + "/jobs"}>Jobs</Link>
+    </div>
+    <div className="workflow-choices">
       <Link to={boxes}><strong>Annotate Boxes (Model 1)</strong><span>Find cells and review bounding boxes on slide tiles.</span></Link>
       <Link to={home+"/morphology"}><strong>Annotate Morphology (Model 2)</strong><span>Trace cell shapes in reviewed cell crops.</span></Link>
     </div><details className="project-tools guest-hidden"><summary>Project tools</summary>
@@ -182,7 +186,7 @@ export default function ProjectPage() {
         {project.trash.length===0?<p>Trash is empty.</p>:<ul className="stack-list">{project.trash.map((s:any)=><li key={s.id}>{s.name} <button disabled={busy} onClick={()=>change(s.id,"restore")}>Restore</button></li>)}</ul>}</details>}</details>
       <details><summary>Tile grid settings</summary><form
           onSubmit={saveDetectorSettings}
-          style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap", alignItems: "end" }}
+          className="inline-fields"
         >
           <label>
             Tile size (px)
@@ -209,11 +213,6 @@ export default function ProjectPage() {
           <button type="submit">Save grid</button>
         </form>
         {settingsStatus && <p className="help">{settingsStatus}</p>}</details>
-      <div className="tool-links">
-        <Link to={home + "/train"}>Train models</Link>
-        <Link to="/models">Models</Link>
-        <Link to={home + "/jobs"}>Jobs</Link>
-      </div>
       {project.can_delete_project && (
         <details>
           <summary>Delete project</summary>

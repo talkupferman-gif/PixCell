@@ -61,8 +61,8 @@ export default function GalleryPage() {
 
   return (
     <main className="flow-page">
-      <div style={{ display: "flex", gap: "1rem", alignItems: "baseline", flexWrap: "wrap" }}>
-        <h1 style={{ margin: 0 }}>Projects</h1>
+      <div className="page-header">
+        <h1>Projects</h1>
         <Link to="/models" className="guest-hidden">
           Models
         </Link>
@@ -72,23 +72,40 @@ export default function GalleryPage() {
         read-only on the cluster.
       </p>
       {error && <div className="status-pill bad">{error}</div>}
-      <div className="gallery">
-        {projects.map((p) => (
-          <Link key={p.id} to={`/projects/${p.id}`} className="card" style={{ textDecoration: "none", color: "inherit" }}>
-            <strong>{p.name}</strong>
-            
-            <div className="muted">
-              {p.stack_count} stacks · {p.workflow === "instance_masks" ? "instance masks" : "two-model"} · updated {p.updated_at}
-            </div>
-          </Link>
-        ))}
+      <div className="gallery card">
+        {projects.length === 0 ? (
+          <p className="muted">No projects yet.</p>
+        ) : (
+          <table className="catalog-table">
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th>Workflow</th>
+                <th>Stacks</th>
+                <th>Updated</th>
+              </tr>
+            </thead>
+            <tbody>
+              {projects.map((p) => (
+                <tr key={p.id}>
+                  <td>
+                    <Link to={`/projects/${p.id}`}>{p.name}</Link>
+                  </td>
+                  <td>{p.workflow === "instance_masks" ? "instance masks" : "two-model"}</td>
+                  <td>{p.stack_count}</td>
+                  <td>{p.updated_at.replace("T", " ").slice(0, 16)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
       </div>
 
-      <details className="project-tools guest-hidden"><summary>Add project</summary><form className="card" style={{ marginTop: "1.5rem", maxWidth: 720, display: "grid", gap: "0.5rem" }} onSubmit={create}>
+      <details className="project-tools guest-hidden"><summary>Add project</summary><form className="card create-form" onSubmit={create}>
         <h3>Register project from cluster folder</h3>
         <input value={name} onChange={(e) => setName(e.target.value)} placeholder="Project name" required />
-        <div style={{ display: "flex", gap: "0.5rem" }}>
-          <input style={{ flex: 1 }} value={folder} onChange={(e) => setFolder(e.target.value)} placeholder="Permitted source folder" required />
+        <div className="browse-row">
+          <input value={folder} onChange={(e) => setFolder(e.target.value)} placeholder="Permitted source folder" required />
           <button type="button" onClick={() => browse(folder || browsePath || ".")}>
             Browse
           </button>
@@ -110,7 +127,7 @@ export default function GalleryPage() {
             Chosen once when you create the project. The boxes page uses this grid and does not offer
             resizing.
           </p>
-          <div style={{ display: "flex", gap: "0.75rem", flexWrap: "wrap" }}>
+          <div className="inline-fields">
             <label>
               Tile size (px)
               <input

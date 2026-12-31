@@ -118,15 +118,15 @@ export default function ModelsPage() {
       {error && <div className="status-pill bad">{error}</div>}
       {status && <div className="status-pill">{status}</div>}
 
-      <section className="card" style={{ marginTop: "1rem" }}>
+      <section className="card">
         <h2>Part 1</h2>
         {!part1.length ? (
           <p className="muted">No Part 1 models registered yet. Configure detector seeds on the cluster.</p>
         ) : (
-          <ul style={{ listStyle: "none", padding: 0, display: "grid", gap: "0.75rem" }}>
+          <ul className="stack-list">
             {part1.map((m) => (
               <li key={m.id} className="model-history-item">
-                <div style={{ display: "flex", gap: "1rem", alignItems: "center", flexWrap: "wrap" }}>
+                <div className="model-row">
                   <strong>{m.name}</strong>
                   <span className="muted">{m.label || m.architecture}</span>
                   {m.seed && <span className="muted">seed</span>}
@@ -176,7 +176,7 @@ export default function ModelsPage() {
         )}
       </section>
 
-      <section className="card" style={{ marginTop: "1rem" }}>
+      <section className="card">
         <h2>Part 2</h2>
         <p className="muted">{part2Message}</p>
       </section>

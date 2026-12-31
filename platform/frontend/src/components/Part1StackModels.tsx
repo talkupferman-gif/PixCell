@@ -161,7 +161,7 @@ export function Part1StackModels({
         Models
       </button>
       {open && (
-        <div className="card" style={{ marginTop: "0.5rem", display: "grid", gap: "0.5rem", maxWidth: 520 }}>
+        <div className="card create-form part1-models-form">
           <label>
             Model
             <select value={modelId} onChange={(e) => setModelId(e.target.value)}>
@@ -198,7 +198,7 @@ export function Part1StackModels({
               onChange={(e) => setThreshold(Number(e.target.value))}
             />
           </label>
-          <div style={{ display: "flex", gap: "0.5rem", flexWrap: "wrap" }}>
+          <div className="save-row">
             <button type="button" disabled={busy || !runId} onClick={() => void commitAll()}>
               Commit all (this run)
             </button>
@@ -208,7 +208,7 @@ export function Part1StackModels({
             <Link to={`/projects/${projectId}/train`}>Train model</Link>
           </div>
           {watching.length > 0 && (
-            <div style={{ display: "grid", gap: "0.5rem" }}>
+            <div className="train-section">
               {watching.map((id) => {
                 const info = watchInfo[id] || { id, status: "queued" };
                 return <JobStatusPanel key={id} job={info} title="Detector run" />;

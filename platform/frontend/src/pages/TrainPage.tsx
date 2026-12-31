@@ -233,10 +233,10 @@ export default function TrainPage() {
   }
 
   return (
-    <div style={{ padding: "1rem", display: "grid", gap: "1rem", maxWidth: 1100 }}>
+    <main className="flow-page">
       <div>
         <Link to={`/projects/${projectId}`}>← Project</Link>
-        <h2>Train models</h2>
+        <h1>Train models</h1>
         <p className="muted">
           Part 1 fine-tunes box detectors from complete tiles. After training, review the summary then Save or Discard.
           Morphology (Part 2) stays separate below.
@@ -247,7 +247,7 @@ export default function TrainPage() {
       {trainJob && <JobStatusPanel job={trainJob} title="Part 1 training" />}
       {morphJob && <JobStatusPanel job={morphJob} title="Part 2 morphology training" />}
 
-      <section className="card" style={{ display: "grid", gap: "0.75rem" }}>
+      <section className="card train-section">
         <h3>Part 1 · Box detector</h3>
         <label>
           Starting model
@@ -262,7 +262,7 @@ export default function TrainPage() {
         </label>
 
         <div>
-          <div style={{ display: "flex", gap: "0.5rem", alignItems: "center", flexWrap: "wrap" }}>
+          <div className="inline-fields">
             <strong>Training tiles</strong>
             <span className="muted">
               {selected.size} / {allTiles.length} complete tiles
@@ -275,9 +275,9 @@ export default function TrainPage() {
             </button>
           </div>
           {editing && (
-            <div style={{ maxHeight: 260, overflow: "auto", marginTop: "0.5rem" }}>
+            <div className="tile-pick-list">
               {allTiles.map((tile) => (
-                <label key={tile.id} style={{ display: "flex", gap: "0.5rem", alignItems: "baseline", padding: "0.15rem 0" }}>
+                <label key={tile.id}>
                   <input type="checkbox" checked={selected.has(tile.id)} onChange={() => toggleTile(tile.id)} />
                   <span>
                     {tile.label}
@@ -295,10 +295,10 @@ export default function TrainPage() {
 
         <details open>
           <summary>Hyperparameters</summary>
-          <div style={{ display: "grid", gap: "0.35rem", marginTop: "0.5rem" }}>
+          <div className="hp-grid train-section">
             {schema.map((f) => (
-              <label key={f.key} style={{ display: "grid", gridTemplateColumns: "1fr 160px", gap: "0.5rem", alignItems: "center" }}>
-                <span style={{ display: "inline-flex", alignItems: "center", gap: "0.35rem" }}>
+              <label key={f.key}>
+                <span className="inline-fields">
                   {f.label}
                   {f.help ? (
                     <span
@@ -347,7 +347,7 @@ export default function TrainPage() {
         </button>
 
         {summary && (
-          <div className="card" style={{ background: "var(--panel, #f6f6f6)" }}>
+          <div className="card train-section">
             <TrainComparison
               summary={summary}
               parentName={parentName || parentModel?.name}
@@ -358,7 +358,7 @@ export default function TrainPage() {
               <input value={saveName} onChange={(e) => setSaveName(e.target.value)} />
             </label>
             <p className="muted">Using an existing name replaces that model’s weights in place. Earlier Save records stay in the model history.</p>
-            <div style={{ display: "flex", gap: "0.5rem" }}>
+            <div className="save-row">
               <button type="button" className="primary" disabled={busy} onClick={() => void save()}>
                 Save new model
               </button>
@@ -370,12 +370,12 @@ export default function TrainPage() {
         )}
       </section>
 
-      <section className="card" style={{ display: "grid", gap: "0.5rem" }}>
+      <section className="card train-section">
         <h3>Part 2 · Morphology (unchanged)</h3>
         <p className="muted">Uses complete cell folders only.</p>
-        <div style={{ maxHeight: 160, overflow: "auto" }}>
+        <div className="morph-cell-list">
           {morphCells.map((c) => (
-            <label key={c.id} style={{ display: "block" }}>
+            <label key={c.id}>
               <input
                 type="checkbox"
                 checked={selectedCells.has(c.id)}
@@ -405,6 +405,6 @@ export default function TrainPage() {
           Train morphology
         </button>
       </section>
-    </div>
+    </main>
   );
 }

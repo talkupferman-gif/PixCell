@@ -241,37 +241,7 @@ export default function WorkspacePage() {
         <div className="muted" style={{ marginTop: 8 }}>
           Collaborators: {presence.map((u) => u.username).join(", ") || "just you"}
         </div>
-        <h4>Work regions</h4>
-        <button onClick={() => setDrawingRegion(true)}>Draw new region</button>
-        <div className="cell-list" style={{ marginTop: 8 }}>
-          <button className={!regionId ? "active" : ""} onClick={() => setRegionId(null)}>
-            Whole slide
-          </button>
-          {stack.work_regions
-            .slice()
-            .sort((a: any, b: any) => a.completion_score - b.completion_score)
-            .map((w: any) => (
-              <button key={w.id} className={regionId === w.id ? "active" : ""} onClick={() => setRegionId(w.id)}>
-                {w.name} · {w.completion_score}/10
-              </button>
-            ))}
-        </div>
-        <h4>Cells</h4>
-        <div className="cell-list">
-          {cells.map((c) => (
-            <button
-              key={c.id}
-              className={selectedIds.includes(c.id) ? "active" : ""}
-              style={{ borderLeft: `4px solid ${c.color}` }}
-              onClick={() => setSelectedIds([c.id])}
-            >
-              {c.stable_id} · G{c.grade}
-            </button>
-          ))}
-        </div>
-      </aside>
-
-      <div className="canvas-wrap">
+        <h4>Tools</h4>
         <div className="toolbar">
           {(["select", "draw", "erase", "branch", "soma", "coverage"] as ToolMode[]).map((m) => (
             <button key={m} className={mode === m ? "active" : ""} onClick={() => setMode(m)}>
@@ -313,6 +283,37 @@ export default function WorkspacePage() {
             Commit snapshot
           </button>
         </div>
+        <h4>Work regions</h4>
+        <button onClick={() => setDrawingRegion(true)}>Draw new region</button>
+        <div className="cell-list" style={{ marginTop: 8 }}>
+          <button className={!regionId ? "active" : ""} onClick={() => setRegionId(null)}>
+            Whole slide
+          </button>
+          {stack.work_regions
+            .slice()
+            .sort((a: any, b: any) => a.completion_score - b.completion_score)
+            .map((w: any) => (
+              <button key={w.id} className={regionId === w.id ? "active" : ""} onClick={() => setRegionId(w.id)}>
+                {w.name} · {w.completion_score}/10
+              </button>
+            ))}
+        </div>
+        <h4>Cells</h4>
+        <div className="cell-list">
+          {cells.map((c) => (
+            <button
+              key={c.id}
+              className={selectedIds.includes(c.id) ? "active" : ""}
+              style={{ borderLeft: `4px solid ${c.color}` }}
+              onClick={() => setSelectedIds([c.id])}
+            >
+              {c.stable_id} · G{c.grade}
+            </button>
+          ))}
+        </div>
+      </aside>
+
+      <div className="canvas-wrap">
         <AnnotationCanvas
           onViewport={setView}
           branchRadius={branchRadius}

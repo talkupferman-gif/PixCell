@@ -29,7 +29,8 @@ export default function HelpPage() {
       </ol>
       <p className="muted">
         Hand annotation on a tile or cell crop is unchanged: pan and zoom the image, draw boxes or
-        masks, then mark the item complete.
+        masks, then mark the item complete. Viewer tools and settings sit in the left panel so the
+        image can use the full window height.
       </p>
       <Link to="/">← Projects</Link>
     </main>

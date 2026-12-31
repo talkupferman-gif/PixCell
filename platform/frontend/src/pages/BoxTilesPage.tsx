@@ -423,6 +423,7 @@ export default function BoxTilesPage() {
   if (tile && plane) {
     return (
       <div className="cascade-page image-first">
+        <aside className="viewer-dock">
         <nav className="image-workspace-menu" aria-label="Workspace menu"><h1>Annotate Boxes</h1><span className="stack-context" title={stack.name} tabIndex={0}>{stack.name}</span>
           <button
             type="button"
@@ -469,12 +470,11 @@ export default function BoxTilesPage() {
         </nav>
 
         {error && (
-          <div className="status-pill bad" style={{ margin: "0.35rem 0.75rem" }}>
+          <div className="status-pill bad">
             {error}
           </div>
         )}
 
-        <div className="cascade-main">
           {!isGuest() ? (
             <Part1TileModels
               key={tile.id}
@@ -535,7 +535,9 @@ export default function BoxTilesPage() {
             <button disabled={busy} onClick={()=>void acceptProposal(proposal)}>Accept</button>
             <button disabled={busy} onClick={()=>{setReviewing(proposal);setEditBox("");ruler.deactivate();setTool("select");}}>Redraw and accept</button>
             <button disabled={busy} onClick={()=>decide(proposal,"reject").catch(e=>setError(reviewError(e)))}>Reject</button></>}</div>}
+        </aside>
 
+        <div className="cascade-main">
           <div className="cascade-view">
             <AnnotationCanvas
               key={tile.id}

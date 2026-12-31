@@ -306,6 +306,7 @@ export default function MorphologyPage() {
     const planes = cell.planes?.length ? cell.planes : ["000"];
     return (
       <div className="cascade-page image-first">
+        <aside className="viewer-dock">
         {cell.source_stack_id && <StackHistory key={cell.source_stack_id} stackId={cell.source_stack_id} />}
         <nav className="image-workspace-menu" aria-label="Workspace menu"><h1>Annotate Morphology</h1>
           <button type="button" disabled={busy} onClick={() => setActiveId(null)}>
@@ -341,12 +342,11 @@ export default function MorphologyPage() {
         </nav>
 
         {error && (
-          <div className="status-pill bad" style={{ margin: "0.35rem 0.75rem" }}>
+          <div className="status-pill bad">
             {error}
           </div>
         )}
 
-        <div className="cascade-main">
           <div className="toolbar guest-hidden">
             <button
               type="button"
@@ -396,6 +396,9 @@ export default function MorphologyPage() {
           <EditorTools ruler={ruler} path={cell.meta?.planes[planeKey] && cell.path + "/" + cell.meta.planes[planeKey]}
             size={"Mask area: " + area.toLocaleString() + " px²"} editable={editable} undo={undo} redo={redo}
             help="D draws · E erases · X toggles mask · Ctrl+click a painted pixel to delete the whole plane mask · Ctrl+Z / Ctrl+Y undo / redo. Stack History (when present) is separate from mask stroke undo."/>
+        </aside>
+
+        <div className="cascade-main">
           <div className="cascade-view">
             <AnnotationCanvas
               key={`${activeId}:${planeKey}`}

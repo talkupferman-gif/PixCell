@@ -238,9 +238,22 @@ a {
 
 .workspace {
   display: grid;
-  grid-template-columns: 240px 1fr 260px;
+  grid-template-columns: 248px 1fr 260px;
   height: 100%;
   min-height: 0;
+}
+
+.workspace .panel .toolbar {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  padding: 0;
+  margin: 0.4rem 0;
+}
+
+.workspace .canvas-wrap {
+  grid-template-rows: minmax(0, 1fr) auto;
 }
 
 .workspace.instance-workspace {
@@ -629,10 +642,25 @@ a {
   z-index: 10;
   height: 100dvh;
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
   gap: 0;
   background: var(--bg);
   overflow: hidden;
+}
+
+.viewer-dock {
+  flex: 0 0 248px;
+  width: 248px;
+  min-width: 220px;
+  max-width: 260px;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  padding: 0.5rem;
+  background: var(--panel);
+  border-right: 1px solid var(--border);
 }
 
 .image-workspace-menu {
@@ -643,6 +671,99 @@ a {
   background: var(--panel);
   border-bottom: 1px solid var(--border);
   flex-wrap: wrap;
+}
+
+.viewer-dock .image-workspace-menu {
+  flex-direction: column;
+  align-items: stretch;
+  flex-wrap: nowrap;
+  padding: 0;
+  border-bottom: 0;
+  background: transparent;
+}
+
+.viewer-dock .image-workspace-menu button,
+.viewer-dock .image-workspace-menu a {
+  width: 100%;
+  text-align: left;
+}
+
+.viewer-dock .workspace-save-state {
+  margin-left: 0;
+}
+
+.viewer-dock .toolbar,
+.viewer-dock .tile-chrome-bar,
+.viewer-dock .editor-tools,
+.viewer-dock .editor-tools-inline,
+.viewer-dock .tile-chrome-bar .editor-tools-inline {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  flex-wrap: nowrap;
+  gap: 6px;
+  padding: 0;
+  border-bottom: 0;
+}
+
+.viewer-dock .toolbar button,
+.viewer-dock .toolbar label,
+.viewer-dock .toolbar select,
+.viewer-dock label {
+  width: 100%;
+}
+
+.viewer-dock .box-legend {
+  flex-direction: column;
+  padding: 0;
+}
+
+.image-first .viewer-dock .target-hint,
+.viewer-dock .target-hint {
+  position: static;
+  transform: none;
+  left: auto;
+  bottom: auto;
+  background: var(--panel-2);
+  max-width: 100%;
+}
+
+.viewer-dock .editor-tools .shortcuts-popup,
+.viewer-dock .shortcuts-popup {
+  position: static;
+  min-width: 0;
+  max-width: none;
+  box-shadow: none;
+}
+
+.viewer-dock select,
+.viewer-dock input:not([type="checkbox"]):not([type="range"]) {
+  max-width: 100%;
+}
+
+.viewer-dock label {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 2px;
+}
+
+.viewer-dock label:has(input[type="checkbox"]) {
+  flex-direction: row;
+  align-items: center;
+}
+
+.viewer-dock .part1-models-panel,
+.viewer-dock .tile-models-drawer {
+  width: 100%;
+  max-width: 100%;
+}
+
+.viewer-dock .stack-history {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
 }
 
 .image-workspace-menu button,
@@ -1037,6 +1158,7 @@ legend {
 .image-first .cascade-main {
   position: relative;
   flex: 1;
+  min-width: 0;
   min-height: 0;
   display: flex;
   flex-direction: column;
@@ -1138,7 +1260,7 @@ legend {
 .image-first .edit-history-toolbar {
   position: absolute;
   right: 10px;
-  top: 43px;
+  top: 8px;
   z-index: 3;
   display: flex;
   gap: 4px;
@@ -1541,6 +1663,16 @@ dialog button + button {
   }
   .image-first.cascade-page {
     overflow: auto;
+    flex-direction: column;
+  }
+  .viewer-dock {
+    flex: 0 0 auto;
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+    max-height: 38vh;
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
   }
   .image-first .cascade-main {
     flex: 1 0 65vh;
@@ -1604,6 +1736,21 @@ dialog button + button {
   flex: 1 1 auto;
   min-width: 0;
   position: relative;
+}
+
+.viewer-dock .tile-chrome-bar .editor-tools-inline,
+.viewer-dock .editor-tools,
+.viewer-dock .editor-tools-inline {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  flex-wrap: nowrap;
+  width: 100%;
+}
+
+.viewer-dock .editor-tools button,
+.viewer-dock .editor-tools-inline button {
+  width: 100%;
 }
 
 .tile-models-drawer {

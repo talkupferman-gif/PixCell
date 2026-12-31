@@ -538,6 +538,7 @@ export default function CascadePage() {
   if (!stack) return <p>{error || "Loading two-stage workspace…"}</p>;
   return (
     <div className="cascade-page image-first">
+      <aside className="viewer-dock">
       <nav className="image-workspace-menu" aria-label="Workspace menu">
         <Link to={`/projects/${stack.project_id}`}>← Projects</Link>
         <button
@@ -592,10 +593,165 @@ export default function CascadePage() {
         </span>
       </nav>
       {watchJob && (
-        <div style={{ padding: "0.5rem 0.75rem" }}>
+        <div>
           <JobStatusPanel job={watchJob} title="Cascade job" />
         </div>
       )}
+      {workspace === "masks" && (
+          <div className="toolbar">
+            <label>
+              Crop size (native px)
+              <input
+                type="number"
+                min="32"
+                max="4096"
+                step="8"
+                value={cropSize}
+                onChange={(e) => {
+                  const v = Number(e.target.value);
+                  if (v >= 32 && v <= 4096 && v % 8 === 0) {
+                    setCropSize(v);
+                    setCropIndex(0);
+                  }
+                }}
+              />
+            </label>
+            <button
+              aria-pressed={showMasks}
+              className={showMasks ? "active" : ""}
+              onClick={() => setShowMasks((v) => !v)}
+            >
+              Masks (X)
+            </button>
+            <button
+              aria-pressed={outlines}
+              className={outlines ? "active" : ""}
+              onClick={() => setOutlines((v) => !v)}
+            >
+              Outlines (Z)
+            </button>
+            {workspace === "masks" && (
+              <button
+                aria-pressed={neighbors}
+                onClick={() => setNeighbors((v) => !v)}
+              >
+                {neighbors
+                  ? "Focus on center plane"
+                  : "Show neighboring planes"}
+              </button>
+            )}
+          </div>
+        )}
+        {workspace === "boxes" ? (
+            <div className="toolbar">
+              <select
+                aria-label="Rectangle type"
+                value={regionKind}
+                onChange={(e) => setRegionKind(e.target.value)}
+              >
+                <option value="box">Cell box</option>
+                <option value="detector_complete">
+                  All target-cell boxes annotated
+                </option>
+                <option value="background">Known background</option>
+                <option value="uncertain">Uncertain area</option>
+              </select>
+              <button
+                onClick={() => {
+                  setEditBox("");
+                  setTool("box");
+                  setNewRect(null);
+                }}
+              >
+                Draw box
+              </button>
+              <button onClick={() => setTool("select")}>Select / move</button>
+              <button
+                disabled={!box || busy}
+                onClick={() =>
+                  action(() =>
+                    save("box", box.key, { ...box.payload, deleted: true }),
+                  )
+                }
+              >
+                Delete
+              </button>
+              <button
+                disabled={!box}
+                onClick={() => {
+                  setEditBox(box.key);
+                  setRegionKind("box");
+                  setTool("box");
+                }}
+              >
+                Redraw
+              </button>
+              <button disabled={!box} onClick={() => setTool("point")}>
+                Move target point
+              </button>
+            </div>
+        ) : box && crop ? (
+                <div className="toolbar">
+                  {(
+                    ["draw", "erase", "branch", "soma", "select"] as ToolMode[]
+                  ).map((t) => (
+                    <button
+                      key={t}
+                      className={tool === t ? "active" : ""}
+                      onClick={() => setTool(t)}
+                    >
+                      {t}
+                    </button>
+                  ))}
+                  <label>
+                    Branch radius (px)
+                    <input
+                      type="number"
+                      min=".5"
+                      max="100"
+                      step=".5"
+                      value={radius}
+                      onChange={(e) => setRadius(+e.target.value)}
+                    />
+                  </label>
+                  <label>
+                    Linked crop
+                    <select
+                      value={Math.min(cropIndex, crops.length - 1)}
+                      onChange={(e) => {
+                        setCropIndex(+e.target.value);
+                        setView(null);
+                      }}
+                    >
+                      {crops.map((c, i) => (
+                        <option key={i} value={i}>
+                          {i + 1}/{crops.length} · ({c.x},{c.y})
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
+        ) : null}
+        {workspace === "boxes" && (
+            <label>
+              Focal plane
+              <select
+                aria-label="Box focal plane"
+                value={planeIndex}
+                onChange={(e) => setPlaneIndex(+e.target.value)}
+              >
+                {stack.planes.map((p: any, i: number) => (
+                  <option key={p.id} value={i}>
+                    {i + 1} · {p.filename || "missing"}
+                  </option>
+                ))}
+              </select>
+            </label>
+        )}
+        {newRect && workspace === "boxes" && (
+              <span className="target-hint">Click the target cell</span>
+        )}
+      </aside>
       {dialog && (
         <WorkspaceDialog title={dialog} onClose={() => setDialog("")}>
           {dialog === "Stack setup" && (
@@ -1262,117 +1418,7 @@ export default function CascadePage() {
             </button>
           </section>
         )}
-        {workspace === "masks" && (
-          <div className="toolbar">
-            <label>
-              Crop size (native px)
-              <input
-                type="number"
-                min="32"
-                max="4096"
-                step="8"
-                value={cropSize}
-                onChange={(e) => {
-                  const v = Number(e.target.value);
-                  if (v >= 32 && v <= 4096 && v % 8 === 0) {
-                    setCropSize(v);
-                    setCropIndex(0);
-                  }
-                }}
-              />
-            </label>
-            <button
-              aria-pressed={showMasks}
-              className={showMasks ? "active" : ""}
-              onClick={() => setShowMasks((v) => !v)}
-            >
-              Masks (X)
-            </button>
-            <button
-              aria-pressed={outlines}
-              className={outlines ? "active" : ""}
-              onClick={() => setOutlines((v) => !v)}
-            >
-              Outlines (Z)
-            </button>
-            {workspace === "masks" && (
-              <button
-                aria-pressed={neighbors}
-                onClick={() => setNeighbors((v) => !v)}
-              >
-                {neighbors
-                  ? "Focus on center plane"
-                  : "Show neighboring planes"}
-              </button>
-            )}
-          </div>
-        )}
         {workspace === "boxes" ? (
-          <>
-            <div className="toolbar">
-              <select
-                aria-label="Rectangle type"
-                value={regionKind}
-                onChange={(e) => setRegionKind(e.target.value)}
-              >
-                <option value="box">Cell box</option>
-                <option value="detector_complete">
-                  All target-cell boxes annotated
-                </option>
-                <option value="background">Known background</option>
-                <option value="uncertain">Uncertain area</option>
-              </select>
-              <button
-                onClick={() => {
-                  setEditBox("");
-                  setTool("box");
-                  setNewRect(null);
-                }}
-              >
-                Draw box
-              </button>
-              <button onClick={() => setTool("select")}>Select / move</button>
-              <button
-                disabled={!box || busy}
-                onClick={() =>
-                  action(() =>
-                    save("box", box.key, { ...box.payload, deleted: true }),
-                  )
-                }
-              >
-                Delete
-              </button>
-              <button
-                disabled={!box}
-                onClick={() => {
-                  setEditBox(box.key);
-                  setRegionKind("box");
-                  setTool("box");
-                }}
-              >
-                Redraw
-              </button>
-              <button disabled={!box} onClick={() => setTool("point")}>
-                Move target point
-              </button>
-            </div>
-            {newRect && (
-              <span className="target-hint">Click the target cell</span>
-            )}
-            <label>
-              Focal plane
-              <select
-                aria-label="Box focal plane"
-                value={planeIndex}
-                onChange={(e) => setPlaneIndex(+e.target.value)}
-              >
-                {stack.planes.map((p: any, i: number) => (
-                  <option key={p.id} value={i}>
-                    {i + 1} · {p.filename || "missing"}
-                  </option>
-                ))}
-              </select>
-            </label>
             <div className="cascade-view">
               {plane && !plane.missing ? (
                 <AnnotationCanvas
@@ -1432,7 +1478,6 @@ export default function CascadePage() {
                 <p>Missing plane; select another plane.</p>
               )}
             </div>
-          </>
         ) : (
           <>
             {!box || !crop ? (
@@ -1443,46 +1488,6 @@ export default function CascadePage() {
               </p>
             ) : (
               <>
-                <div className="toolbar">
-                  {(
-                    ["draw", "erase", "branch", "soma", "select"] as ToolMode[]
-                  ).map((t) => (
-                    <button
-                      key={t}
-                      className={tool === t ? "active" : ""}
-                      onClick={() => setTool(t)}
-                    >
-                      {t}
-                    </button>
-                  ))}
-                  <label>
-                    Branch radius (px)
-                    <input
-                      type="number"
-                      min=".5"
-                      max="100"
-                      step=".5"
-                      value={radius}
-                      onChange={(e) => setRadius(+e.target.value)}
-                    />
-                  </label>
-                  <label>
-                    Linked crop
-                    <select
-                      value={Math.min(cropIndex, crops.length - 1)}
-                      onChange={(e) => {
-                        setCropIndex(+e.target.value);
-                        setView(null);
-                      }}
-                    >
-                      {crops.map((c, i) => (
-                        <option key={i} value={i}>
-                          {i + 1}/{crops.length} · ({c.x},{c.y})
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                </div>
                 <div
                   className={`cascade-triplet ${neighbors ? "" : "center-only"}`}
                 >

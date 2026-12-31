@@ -61,6 +61,19 @@ function groupCellsByStackAndTile(cells: CellSet[]) {
     }));
 }
 
+/** Same walk order as the cell-folder picker: stack, tile, unfinished then completed. */
+function orderedCells(cells: CellSet[]): CellSet[] {
+  return groupCellsByStackAndTile(cells).flatMap((stack) =>
+    stack.tiles.flatMap((tile) =>
+      [false, true].flatMap((done) =>
+        tile.cells
+          .filter((c) => c.complete === done)
+          .sort((a, b) => natural(a.label, b.label) || natural(a.id, b.id)),
+      ),
+    ),
+  );
+}
+
 export default function MorphologyPage() {
   const { projectId } = useParams();
   const [search, setSearch] = useSearchParams();
@@ -86,8 +99,14 @@ export default function MorphologyPage() {
   }
 
   useEffect(() => {
-    if (!activeId) refreshList().catch((e) => setError(String(e.message || e)));
+    if (!projectId) return;
+    refreshList().catch((e) => setError(String(e.message || e)));
   }, [projectId, activeId]);
+
+  const ordered = useMemo(() => orderedCells(cells), [cells]);
+  const cellIndex = ordered.findIndex((c) => c.id === activeId);
+  const prevCell = cellIndex > 0 ? ordered[cellIndex - 1] : null;
+  const nextCell = cellIndex >= 0 && cellIndex < ordered.length - 1 ? ordered[cellIndex + 1] : null;
 
   const scope = [activeId, planeKey].join("/");
   const history = useHistory<string>(scope + String(cell?.complete));
@@ -253,6 +272,7 @@ export default function MorphologyPage() {
     try {
       const saved = await api<CellSet>(`/api/cell-sets/${activeId}/complete`, { method: "POST" });
       setCell(prev => prev ? {...prev, ...saved} : saved);
+      setCells((prev) => prev.map((c) => (c.id === saved.id ? { ...c, ...saved } : c)));
       setStatus("Cell marked complete for Model 2 training");
     } catch (e: any) {
       setError(e.message || String(e));
@@ -265,6 +285,7 @@ export default function MorphologyPage() {
     if (!activeId) return;
     const saved = await api<CellSet>(`/api/cell-sets/${activeId}/reopen`, { method: "POST" });
     setCell(prev => prev ? {...prev, ...saved} : saved);
+    setCells((prev) => prev.map((c) => (c.id === saved.id ? { ...c, ...saved } : c)));
   }
 
   async function setQuality(rating: number) {
@@ -305,6 +326,8 @@ export default function MorphologyPage() {
   if (cell?.id === activeId && cell && imageScope === scope && imageUrl) {
     const size = cell.crop_size || 256;
     const planes = cell.planes?.length ? cell.planes : ["000"];
+    const cropReady = cell.id === activeId && imageScope === scope && !!imageUrl;
+    const navLocked = busy || !cropReady;
     return (
       <div className="cascade-page image-first">
         <ViewerDock>
@@ -313,10 +336,28 @@ export default function MorphologyPage() {
           <button type="button" disabled={busy} onClick={() => setActiveId(null)}>
             ← Cells
           </button>
+          <Link className="dock-span" to={`/projects/${projectId}`}>Project</Link>
+          <button
+            type="button"
+            disabled={navLocked || !prevCell}
+            onClick={() => prevCell && setActiveId(prevCell.id)}
+          >
+            Previous
+          </button>
+          <button
+            type="button"
+            disabled={navLocked || !nextCell}
+            onClick={() => nextCell && setActiveId(nextCell.id)}
+          >
+            Next
+          </button>
+          <span className="dock-span">
+            Cell{cellIndex >= 0 ? ` · ${cellIndex + 1}/${ordered.length}` : ""}
+          </span>
           {cell.stack_name && <span className="stack-context" tabIndex={0} title={cell.stack_name}>{cell.stack_name}</span>}
-          {cell.tile_xy && <span>Tile {cell.tile_xy.join(",")}</span>}
-          <strong>{cell.label || cell.id.slice(0, 8)}</strong>
-          <span className="muted">
+          {cell.tile_xy && <span className="dock-span">Tile {cell.tile_xy.join(",")}</span>}
+          <strong className="dock-span">{cell.label || cell.id.slice(0, 8)}</strong>
+          <span className="muted dock-span">
             {size}px · plane {planeKey}
           </span>
           {planes.map((key) => (
@@ -330,16 +371,15 @@ export default function MorphologyPage() {
             </button>
           ))}
           {!cell.complete ? (
-            <button className="primary guest-hidden" disabled={busy} onClick={markComplete}>
+            <button className="primary guest-hidden dock-span" disabled={busy} onClick={markComplete}>
               Mark complete
             </button>
           ) : (
-            <button className="guest-hidden" type="button" onClick={reopen}>
+            <button className="guest-hidden dock-span" type="button" onClick={reopen}>
               Reopen
             </button>
           )}
-          <Link to={`/projects/${projectId}`}>Project</Link>
-          <span className="workspace-save-state">{busy ? "Saving…" : status || "Saved"}</span>
+          <span className="workspace-save-state dock-span">{busy ? "Saving…" : status || "Saved"}</span>
         </nav>
 
         {error && (

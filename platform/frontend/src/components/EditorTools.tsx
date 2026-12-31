@@ -57,10 +57,38 @@ type Props = {
   undo?: () => void; redo?: () => void; editable: boolean; help: string;
   /** Render controls without an outer toolbar wrapper (for embedding in a shared chrome row). */
   inline?: boolean;
+  /** Keep Shortcuts in this row. Dock layouts can render EditorShortcuts separately. */
+  showShortcuts?: boolean;
 };
-export function EditorTools({ruler, path, bounds, size, undo, redo, editable, help, inline}: Props) {
-  const [copy, setCopy] = useState("");
+
+export function EditorShortcuts({ help }: { help: string }) {
   const [showShortcuts, setShowShortcuts] = useState(false);
+  const lines = shortcutLines(help);
+  return (
+    <div className="editor-tools editor-shortcuts dock-shortcuts-block">
+      <div className="shortcuts-wrap">
+        <button
+          type="button"
+          aria-expanded={showShortcuts}
+          onClick={() => setShowShortcuts((open) => !open)}
+        >
+          Shortcuts
+        </button>
+        {showShortcuts && (
+          <div className="shortcuts-popup" role="dialog" aria-label="Keyboard and mouse shortcuts">
+            <ul>
+              {lines.map((line) => <li key={line}>{line}</li>)}
+            </ul>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function EditorTools({ruler, path, bounds, size, undo, redo, editable, help, inline, showShortcuts = true}: Props) {
+  const [copy, setCopy] = useState("");
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const toastTimer = useRef(0);
   useEffect(() => setCopy(""), [path]);
   useEffect(() => () => window.clearTimeout(toastTimer.current), []);
@@ -101,22 +129,24 @@ export function EditorTools({ruler, path, bounds, size, undo, redo, editable, he
         Image location
       </button>
       {copy && <span className="copy-toast" role="status">{copy}</span>}
-      <div className="shortcuts-wrap">
-        <button
-          type="button"
-          aria-expanded={showShortcuts}
-          onClick={() => setShowShortcuts((open) => !open)}
-        >
-          Shortcuts
-        </button>
-        {showShortcuts && (
-          <div className="shortcuts-popup" role="dialog" aria-label="Keyboard and mouse shortcuts">
-            <ul>
-              {lines.map((line) => <li key={line}>{line}</li>)}
-            </ul>
-          </div>
-        )}
-      </div>
+      {showShortcuts && (
+        <div className="shortcuts-wrap">
+          <button
+            type="button"
+            aria-expanded={shortcutsOpen}
+            onClick={() => setShortcutsOpen((open) => !open)}
+          >
+            Shortcuts
+          </button>
+          {shortcutsOpen && (
+            <div className="shortcuts-popup" role="dialog" aria-label="Keyboard and mouse shortcuts">
+              <ul>
+                {lines.map((line) => <li key={line}>{line}</li>)}
+              </ul>
+            </div>
+          )}
+        </div>
+      )}
     </>
   );
 

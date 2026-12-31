@@ -6,7 +6,8 @@ import { Part1StackModels } from "../components/Part1StackModels";
 import { Overlay, Part1TileModels } from "../components/Part1TileModels";
 import { COMMITTED, PROPOSAL_COLOR, Sourced, sourceColors, sourceLabel } from "../lib/boxSources";
 
-import { EditorTools, useHistory, useRuler, useEditorKeys } from "../components/EditorTools";
+import { EditorShortcuts, EditorTools, useHistory, useRuler, useEditorKeys } from "../components/EditorTools";
+import ViewerDock from "../components/ViewerDock";
 
 type Box = Sourced & { id: string; xyxy: number[]; target_xy?: number[]; deleted?: boolean };
 type NeighborBox = Box & { owner: string };
@@ -423,7 +424,7 @@ export default function BoxTilesPage() {
   if (tile && plane) {
     return (
       <div className="cascade-page image-first">
-        <aside className="viewer-dock">
+        <ViewerDock>
         <nav className="image-workspace-menu" aria-label="Workspace menu"><h1>Annotate Boxes</h1><span className="stack-context" title={stack.name} tabIndex={0}>{stack.name}</span>
           <button
             type="button"
@@ -442,10 +443,6 @@ export default function BoxTilesPage() {
           >
             Previous
           </button>
-          <span>
-            Tile {tile.col},{tile.row}
-            {tileIndex >= 0 ? ` · ${tileIndex + 1}/${orderedTiles.length}` : ""}
-          </span>
           <button
             type="button"
             disabled={navLocked || !nextTile}
@@ -453,18 +450,22 @@ export default function BoxTilesPage() {
           >
             Next
           </button>
-          <span className="muted">{boxes.length} boxes</span>
+          <span className="dock-span">
+            Tile {tile.col},{tile.row}
+            {tileIndex >= 0 ? ` · ${tileIndex + 1}/${orderedTiles.length}` : ""}
+          </span>
+          <span className="muted dock-span">{boxes.length} boxes</span>
           {!tile.complete ? (
-            <button className="primary guest-hidden" disabled={busy} onClick={markComplete}>
+            <button className="primary guest-hidden dock-span" disabled={busy} onClick={markComplete}>
               Mark complete{boxes.length ? " & export" : ""}
             </button>
           ) : (
-            <button className="guest-hidden" type="button" onClick={reopen}>
+            <button className="guest-hidden dock-span" type="button" onClick={reopen}>
               Reopen tile
             </button>
           )}
           <Link to={`/projects/${stack.project_id}/morphology`}>Morphology</Link>
-          <span className="workspace-save-state">
+          <span className="workspace-save-state dock-span">
             {!online ? "Offline" : busy ? "Saving…" : status || "Saved"}
           </span>
         </nav>
@@ -476,49 +477,55 @@ export default function BoxTilesPage() {
         )}
 
           {!isGuest() ? (
-            <Part1TileModels
-              key={tile.id}
-              stackId={stack.id}
-              tileId={tile.id}
-              version={tile.version}
-              complete={tile.complete}
-              onOverlay={setProposals}
-              onTile={applyTile}
-              onError={setError}
-              onNotify={setStatus}
-              toolbarExtra={
-                <>
-                  <button type="button" disabled={!selectedBox || busy || tile.complete} onClick={() => void deleteSelected(selected)}>
-                    Delete
-                  </button>
-                  {editBox && <span className="target-hint">Redraw: right-click opposite corners.</span>}
-                  {reviewing && !editBox && <span className="target-hint">Redraw proposal: right-click opposite corners.</span>}
-                  <EditorTools
-                    inline
-                    ruler={ruler}
-                    path={tileLink}
-                    bounds={"Origin (" + tile.x + ", " + tile.y + "), " + tile.width + " × " + tile.height + " px"}
-                    size={selectedBox ? "Box: " + (selectedBox.xyxy[2]-selectedBox.xyxy[0]) + " × " + (selectedBox.xyxy[3]-selectedBox.xyxy[1]) + " px" : ""}
-                    editable={editable}
-                    undo={undo}
-                    redo={redo}
-                    help="Left-drag pans. Right-click one corner, then right-click the opposite corner to draw a box. Click inside a box to select it. Shift+drag moves a selected box; Shift+drag a corner resizes. Ctrl+click deletes. Escape cancels an unfinished box. Ctrl+Z / Ctrl+Y undo / redo."
-                  />
-                </>
-              }
-            />
-          ) : (
-            <div className="toolbar tile-chrome-bar">
-              <EditorTools
-                inline
-                ruler={ruler}
-                path={tileLink}
-                bounds={"Origin (" + tile.x + ", " + tile.y + "), " + tile.width + " × " + tile.height + " px"}
-                size={selectedBox ? "Box: " + (selectedBox.xyxy[2]-selectedBox.xyxy[0]) + " × " + (selectedBox.xyxy[3]-selectedBox.xyxy[1]) + " px" : ""}
-                editable={false}
-                help="Left-drag pans. Wheel to zoom."
+            <>
+              <div className="toolbar tile-chrome-bar dock-tools-block">
+                <button type="button" disabled={!selectedBox || busy || tile.complete} onClick={() => void deleteSelected(selected)}>
+                  Delete
+                </button>
+                {editBox && <span className="target-hint dock-span">Redraw: right-click opposite corners.</span>}
+                {reviewing && !editBox && <span className="target-hint dock-span">Redraw proposal: right-click opposite corners.</span>}
+                <EditorTools
+                  inline
+                  showShortcuts={false}
+                  ruler={ruler}
+                  path={tileLink}
+                  bounds={"Origin (" + tile.x + ", " + tile.y + "), " + tile.width + " × " + tile.height + " px"}
+                  size={selectedBox ? "Box: " + (selectedBox.xyxy[2]-selectedBox.xyxy[0]) + " × " + (selectedBox.xyxy[3]-selectedBox.xyxy[1]) + " px" : ""}
+                  editable={editable}
+                  undo={undo}
+                  redo={redo}
+                  help="Left-drag pans. Right-click one corner, then right-click the opposite corner to draw a box. Click inside a box to select it. Shift+drag moves a selected box; Shift+drag a corner resizes. Ctrl+click deletes. Escape cancels an unfinished box. Ctrl+Z / Ctrl+Y undo / redo."
+                />
+              </div>
+              <Part1TileModels
+                key={tile.id}
+                stackId={stack.id}
+                tileId={tile.id}
+                version={tile.version}
+                complete={tile.complete}
+                onOverlay={setProposals}
+                onTile={applyTile}
+                onError={setError}
+                onNotify={setStatus}
               />
-            </div>
+              <EditorShortcuts help="Left-drag pans. Right-click one corner, then right-click the opposite corner to draw a box. Click inside a box to select it. Shift+drag moves a selected box; Shift+drag a corner resizes. Ctrl+click deletes. Escape cancels an unfinished box. Ctrl+Z / Ctrl+Y undo / redo." />
+            </>
+          ) : (
+            <>
+              <div className="toolbar tile-chrome-bar dock-tools-block">
+                <EditorTools
+                  inline
+                  showShortcuts={false}
+                  ruler={ruler}
+                  path={tileLink}
+                  bounds={"Origin (" + tile.x + ", " + tile.y + "), " + tile.width + " × " + tile.height + " px"}
+                  size={selectedBox ? "Box: " + (selectedBox.xyxy[2]-selectedBox.xyxy[0]) + " × " + (selectedBox.xyxy[3]-selectedBox.xyxy[1]) + " px" : ""}
+                  editable={false}
+                  help="Left-drag pans. Wheel to zoom."
+                />
+              </div>
+              <EditorShortcuts help="Left-drag pans. Wheel to zoom." />
+            </>
           )}
           <div className="box-legend" data-testid="box-legend">
             {legend.length ? legend.map(([label, n]) => (
@@ -535,7 +542,7 @@ export default function BoxTilesPage() {
             <button disabled={busy} onClick={()=>void acceptProposal(proposal)}>Accept</button>
             <button disabled={busy} onClick={()=>{setReviewing(proposal);setEditBox("");ruler.deactivate();setTool("select");}}>Redraw and accept</button>
             <button disabled={busy} onClick={()=>decide(proposal,"reject").catch(e=>setError(reviewError(e)))}>Reject</button></>}</div>}
-        </aside>
+        </ViewerDock>
 
         <div className="cascade-main">
           <div className="cascade-view">

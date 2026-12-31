@@ -649,18 +649,46 @@ a {
 }
 
 .viewer-dock {
-  flex: 0 0 248px;
-  width: 248px;
-  min-width: 220px;
-  max-width: 260px;
+  --viewer-dock-width: 248px;
+  position: relative;
+  flex: 0 0 var(--viewer-dock-width);
+  width: var(--viewer-dock-width);
+  min-width: 180px;
+  max-width: 420px;
   min-height: 0;
   overflow: auto;
   display: flex;
   flex-direction: column;
-  gap: 0.4rem;
-  padding: 0.5rem;
+  gap: 0.35rem;
+  padding: 0.4rem 0.55rem 0.4rem 0.4rem;
   background: var(--panel);
   border-right: 1px solid var(--border);
+}
+
+.viewer-dock-handle {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 8px;
+  height: 100%;
+  padding: 0;
+  min-height: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  cursor: col-resize;
+  z-index: 3;
+}
+
+.viewer-dock-handle:hover,
+.viewer-dock-handle:focus-visible,
+body.viewer-dock-resizing .viewer-dock-handle {
+  background: var(--accent);
+}
+
+body.viewer-dock-resizing {
+  cursor: col-resize;
+  user-select: none;
 }
 
 .image-workspace-menu {
@@ -673,44 +701,72 @@ a {
   flex-wrap: wrap;
 }
 
-.viewer-dock .image-workspace-menu {
-  flex-direction: column;
+.viewer-dock .image-workspace-menu,
+.viewer-dock .toolbar,
+.viewer-dock .tile-chrome-bar,
+.viewer-dock .editor-tools,
+.viewer-dock .dock-tools-block,
+.viewer-dock .dock-shortcuts-block,
+.viewer-dock .save-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: stretch;
-  flex-wrap: nowrap;
+  gap: 4px;
   padding: 0;
   border-bottom: 0;
   background: transparent;
 }
 
+.viewer-dock .editor-tools-inline,
+.viewer-dock .tile-chrome-bar .editor-tools-inline,
+.viewer-dock .shortcuts-wrap {
+  display: contents;
+}
+
+.viewer-dock .image-workspace-menu h1,
+.viewer-dock .image-workspace-menu .stack-context,
+.viewer-dock .dock-span,
+.viewer-dock .workspace-save-state,
+.viewer-dock .target-hint,
+.viewer-dock .muted,
+.viewer-dock p,
+.viewer-dock select,
+.viewer-dock label,
+.viewer-dock output,
+.viewer-dock .copy-toast,
+.viewer-dock .shortcuts-popup,
+.viewer-dock .tile-models-drawer,
+.viewer-dock .job-status,
+.viewer-dock .status-pill {
+  grid-column: 1 / -1;
+}
+
 .viewer-dock .image-workspace-menu button,
-.viewer-dock .image-workspace-menu a {
-  width: 100%;
-  text-align: left;
+.viewer-dock .image-workspace-menu a,
+.viewer-dock button,
+.viewer-dock a {
+  width: auto;
+  min-height: 22px;
+  padding: 2px 5px;
+  font-size: 11px;
+  text-align: center;
+}
+
+.viewer-dock .viewer-dock-handle {
+  width: 8px;
+  min-height: 0;
+  padding: 0;
 }
 
 .viewer-dock .workspace-save-state {
   margin-left: 0;
 }
 
-.viewer-dock .toolbar,
-.viewer-dock .tile-chrome-bar,
-.viewer-dock .editor-tools,
-.viewer-dock .editor-tools-inline,
-.viewer-dock .tile-chrome-bar .editor-tools-inline {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  flex-wrap: nowrap;
-  gap: 6px;
-  padding: 0;
-  border-bottom: 0;
-}
-
 .viewer-dock .toolbar button,
 .viewer-dock .toolbar label,
 .viewer-dock .toolbar select,
 .viewer-dock label {
-  width: 100%;
+  width: auto;
 }
 
 .viewer-dock .box-legend {
@@ -754,16 +810,44 @@ a {
 }
 
 .viewer-dock .part1-models-panel,
-.viewer-dock .tile-models-drawer {
+.viewer-dock .tile-models-drawer,
+.viewer-dock .dock-models-block,
+.viewer-dock .dock-shortcuts-block {
   width: 100%;
   max-width: 100%;
 }
 
+.viewer-dock .dock-models-block,
+.viewer-dock .dock-shortcuts-block {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0.3rem;
+  background: var(--panel-2);
+}
+
+.viewer-dock .dock-models-block > .toolbar > button,
+.viewer-dock .dock-shortcuts-block .shortcuts-wrap,
+.viewer-dock .dock-shortcuts-block button {
+  grid-column: 1 / -1;
+  width: 100%;
+}
+
+.viewer-dock .tile-link-btn {
+  max-width: none;
+  overflow: visible;
+  text-overflow: unset;
+  white-space: normal;
+}
+
 .viewer-dock .stack-history {
-  display: flex;
-  flex-direction: column;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: stretch;
   gap: 4px;
+}
+
+.viewer-dock .stack-history > :not(button) {
+  grid-column: 1 / -1;
 }
 
 .image-workspace-menu button,
@@ -1555,6 +1639,14 @@ legend {
   min-height: 28px;
 }
 
+.image-first .viewer-dock .toolbar button,
+.image-first .viewer-dock .toolbar label,
+.image-first .viewer-dock .image-workspace-menu button,
+.image-first .viewer-dock .image-workspace-menu a {
+  font-size: 11px;
+  min-height: 22px;
+}
+
 .workspace-save-state,
 .image-first .target-hint {
   font-size: 12px;
@@ -1667,12 +1759,24 @@ dialog button + button {
   }
   .viewer-dock {
     flex: 0 0 auto;
-    width: 100%;
+    width: 100% !important;
     min-width: 0;
     max-width: none;
     max-height: 38vh;
     border-right: 0;
     border-bottom: 1px solid var(--border);
+  }
+  .viewer-dock-handle {
+    display: none;
+  }
+  .viewer-dock .image-workspace-menu,
+  .viewer-dock .toolbar,
+  .viewer-dock .tile-chrome-bar,
+  .viewer-dock .editor-tools,
+  .viewer-dock .dock-tools-block,
+  .viewer-dock .dock-shortcuts-block,
+  .viewer-dock .save-row {
+    grid-template-columns: 1fr;
   }
   .image-first .cascade-main {
     flex: 1 0 65vh;
@@ -1739,18 +1843,13 @@ dialog button + button {
 }
 
 .viewer-dock .tile-chrome-bar .editor-tools-inline,
-.viewer-dock .editor-tools,
 .viewer-dock .editor-tools-inline {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  flex-wrap: nowrap;
-  width: 100%;
+  display: contents;
 }
 
 .viewer-dock .editor-tools button,
 .viewer-dock .editor-tools-inline button {
-  width: 100%;
+  width: auto;
 }
 
 .tile-models-drawer {

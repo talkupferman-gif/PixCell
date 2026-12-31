@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import { JobStatusPanel, type JobMonitor } from "./JobStatusPanel";
 import { api } from "../lib/api";
 import { PROPOSAL_COLOR } from "../lib/boxSources";
@@ -57,7 +57,6 @@ export function Part1TileModels({
   onTile,
   onError,
   onNotify,
-  toolbarExtra,
 }: {
   stackId: string;
   tileId: string;
@@ -67,8 +66,6 @@ export function Part1TileModels({
   onTile: (tile: any) => void;
   onError: (s: string) => void;
   onNotify: (s: string) => void;
-  /** Delete / EditorTools / other controls sharing the same chrome row. */
-  toolbarExtra?: ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<"run" | "view">("view");
@@ -263,7 +260,7 @@ export function Part1TileModels({
   }
 
   return (
-    <div className="part1-models-panel tile-annotate-chrome guest-hidden">
+    <div className="part1-models-panel tile-annotate-chrome guest-hidden dock-models-block">
       <div className="toolbar tile-chrome-bar">
         <button
           type="button"
@@ -273,7 +270,6 @@ export function Part1TileModels({
         >
           Models{watchId ? ` · ${watchInfo ? progressLabel(watchInfo) : "Running…"}` : ""}
         </button>
-        {toolbarExtra}
       </div>
       {open && (
         <div className="card tile-models-drawer train-section">

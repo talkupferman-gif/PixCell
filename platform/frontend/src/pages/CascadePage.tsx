@@ -5,6 +5,7 @@ import WorkspaceDialog from "../components/WorkspaceDialog";
 import ReviewPanel from "../components/ReviewPanel";
 import CascadeReview from "../components/CascadeReview";
 import { JobStatusPanel, type JobMonitor } from "../components/JobStatusPanel";
+import ViewerDock from "../components/ViewerDock";
 import { api, uid, getToken, conditionalGet } from "../lib/api";
 import { remember, forget, drafts } from "../lib/draftQueue";
 
@@ -538,7 +539,7 @@ export default function CascadePage() {
   if (!stack) return <p>{error || "Loading two-stage workspace…"}</p>;
   return (
     <div className="cascade-page image-first">
-      <aside className="viewer-dock">
+      <ViewerDock>
       <nav className="image-workspace-menu" aria-label="Workspace menu">
         <Link to={`/projects/${stack.project_id}`}>← Projects</Link>
         <button
@@ -751,7 +752,7 @@ export default function CascadePage() {
         {newRect && workspace === "boxes" && (
               <span className="target-hint">Click the target cell</span>
         )}
-      </aside>
+      </ViewerDock>
       {dialog && (
         <WorkspaceDialog title={dialog} onClose={() => setDialog("")}>
           {dialog === "Stack setup" && (

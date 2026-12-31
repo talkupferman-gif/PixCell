@@ -1,11 +1,11 @@
 # Handoff — 2026-12-31 — ML — fragment coverage in the two-model workflow
 
-Status: implemented on local branch `ml/fragment-coverage-pilot`; not on GitHub `development` or cluster Development
+Status: committed on `ml/fragment-coverage-pilot`; not on GitHub `development` or cluster Development
 From: ML / UI / backend session
 To: human review on the topic branch
 Related issue / PR: [#13](https://github.com/talkupferman-gif/PixCell/issues/13) BIO review; [#14](https://github.com/talkupferman-gif/PixCell/issues/14) HUMAN D013 decision
 Read revision: GitHub `main` / `development` `6796874`
-Commit(s): none yet
+Commit(s): `9e423d7`
 
 ## Objective and boundaries
 
@@ -44,6 +44,7 @@ The user asked to implement this on a new branch and not into `development`. Liv
 - `npx tsc --noEmit` and `npm run build` — passed
 - `pytest platform/tests/test_detector_families.py` — 29 passed, 1 skipped; 4 fine-tune cases failed in this Windows review venv because `openslide` is not installed for `box_evaluation.py`. That import is pre-existing. The fake detector accepted the new `classes` argument.
 - Stain proposer tests used a synthetic brown-blob image, not real tissue
+- QA before topic-branch push: PASS WITH WARNINGS
 - No GitHub `development` push and no cluster Development sync
 
 ## Open questions and risks

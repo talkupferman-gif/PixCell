@@ -61,6 +61,24 @@ def _cell(client, auth_header, fixture_dir):
     return project_id, cell_id
 
 
+def test_part2_runtime_prefers_installed_dev_env(client, tmp_path, monkeypatch):
+    from annotator_platform import config as cfgmod
+    from annotator_platform.services.part2.paths import seed_runtime_root
+
+    settings = cfgmod.get_settings()
+    settings.storage.six_folder_layout = True
+    settings.storage.root = str(tmp_path / "development" / "staging")
+    (tmp_path / "development" / "staging").mkdir(parents=True)
+    configured = tmp_path / "main" / "venv" / "detectors"
+    configured.mkdir(parents=True)
+    settings.astroseg.detector_runtime_root = configured
+    runtime = tmp_path / "development" / "runtimes" / "part2-cellpose" / "env" / "bin"
+    runtime.mkdir(parents=True)
+    (runtime / "python").write_text("#!/bin/sh\n", encoding="utf-8")
+    found = seed_runtime_root()
+    assert found == tmp_path / "development" / "runtimes" / "part2-cellpose"
+
+
 def test_part2_seed_listed(client, auth_header):
     body = client.get("/api/models?stage=part2", headers=auth_header).json()
     assert body["stage"] == "part2"

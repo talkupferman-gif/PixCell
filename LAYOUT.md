@@ -13,7 +13,7 @@ Use `development/` to edit and test code with a staging configuration. Cluster `
 
 Keep slide sources in the configured external source directories. While people are annotating, use the app to edit scientific records. The project’s `_trash/` directory holds quarantined material pending review.
 
-Annotation masks are 2D `.npy` arrays (`0` background, nonzero cell). Morphology versions live in each cell folder as `masks/<plane>/vNNN.npy`. Crop and slide images stay PNG or TIFF. Older PNG mask files are ignored. The Part 2 `cpsam` seed uses the official Cellpose-SAM weights file; a placeholder file is not a runnable model.
+Annotation masks are 2D `.npy` arrays (`0` background, nonzero cell). Morphology versions live in each cell folder as `masks/<plane>/vNNN.npy`. Crop and slide images stay PNG or TIFF. Older PNG mask files are ignored. The Part 2 `cpsam` seed uses the official Cellpose-SAM weights file; a placeholder file is not a runnable model. Part 2 GPU jobs re-exec into the Cellpose 4 runtime at `development/runtimes/part2-cellpose` when that environment is installed.
 
 ## Update or roll back
 

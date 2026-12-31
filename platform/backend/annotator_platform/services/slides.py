@@ -10,6 +10,10 @@ from PIL import Image
 
 from annotator_platform.config import get_settings
 
+# Display tiles: high JPEG quality and no chroma subsampling so stained nuclei stay sharp.
+TILE_JPEG_QUALITY = 92
+TILE_JPEG_KWARGS = {"format": "JPEG", "quality": TILE_JPEG_QUALITY, "subsampling": 0}
+
 try:
     import openslide
     from openslide import OpenSlide
@@ -97,6 +101,31 @@ class SlideService:
             vendor=props.get("openslide.vendor"),
         )
 
+    def read_crop(
+        self,
+        path: Path,
+        level: int,
+        x: int,
+        y: int,
+        width: int,
+        height: int,
+    ) -> Image.Image:
+        """Return an RGB crop without encoding. Callers that serve HTTP encode once."""
+        handle = self._open(path)
+        if isinstance(handle, dict):
+            img: Image.Image = handle["image"]
+            # level ignored for single-level pillow images; x/y are level-0 coords
+            crop = img.crop((x, y, x + width, y + height)).convert("RGB")
+        else:
+            downsample = handle.level_downsamples[level]
+            location = (int(x * downsample), int(y * downsample))
+            region = handle.read_region(location, level, (width, height))
+            crop = region.convert("RGB")
+
+        # Scanner ICC profiles can exceed Pillow's PNG metadata limit without affecting pixels.
+        crop.info.pop("icc_profile", None)
+        return crop
+
     def read_tile(
         self,
         path: Path,
@@ -112,25 +141,12 @@ class SlideService:
         if cached is not None:
             return cached
 
-        handle = self._open(path)
-        if isinstance(handle, dict):
-            img: Image.Image = handle["image"]
-            # level ignored for single-level pillow images; x/y are level-0 coords
-            crop = img.crop((x, y, x + width, y + height)).convert("RGB")
-        else:
-            downsample = handle.level_downsamples[level]
-            location = (int(x * downsample), int(y * downsample))
-            region = handle.read_region(location, level, (width, height))
-            crop = region.convert("RGB")
-
-        # Display tiles are encoded and decoded inside the service. Scanner ICC
-        # profiles can exceed Pillow's PNG metadata limit without affecting pixels.
-        crop.info.pop("icc_profile", None)
+        crop = self.read_crop(path, level, x, y, width, height)
         buf = io.BytesIO()
         if format == "png":
             crop.save(buf, format="PNG")
         else:
-            crop.save(buf, format="JPEG", quality=85)
+            crop.save(buf, **TILE_JPEG_KWARGS)
         data = buf.getvalue()
         self._put_tile(cache_key, data)
         return data
@@ -156,9 +172,10 @@ class SlideService:
                 ox, ex = (round((v-x)*size[0]/(right-x)) for v in (left, end_x))
                 if ox == ex or oy == ey:
                     continue
-                raw = self.read_tile(path, level, left, top, end_x-left, end_y-top, "png")
-                with Image.open(io.BytesIO(raw)) as tile:
-                    output.paste(tile.resize((ex-ox, ey-oy), Image.Resampling.LANCZOS), (ox, oy))
+                tile = self.read_crop(path, level, left, top, end_x-left, end_y-top)
+                if tile.size != (ex-ox, ey-oy):
+                    tile = tile.resize((ex-ox, ey-oy), Image.Resampling.LANCZOS)
+                output.paste(tile, (ox, oy))
         return output
 
     def thumbnail(self, path: Path, max_size: int = 256) -> bytes:

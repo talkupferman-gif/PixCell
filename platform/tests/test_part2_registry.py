@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import os
 import time
+from datetime import datetime, timedelta
 
 import numpy as np
 
@@ -196,3 +198,143 @@ def test_part2_train_save_and_discard(client, auth_header, fixture_dir, monkeypa
     assert saved.status_code == 200, saved.text
     listed = client.get("/api/models?stage=part2", headers=auth_header).json()["models"]
     assert any(row["name"] == "cpsam-demo" for row in listed)
+
+
+def _queued_part2_run(project_id, cell, *, scope, age_seconds):
+    from annotator_platform.db.models import Job, JobStatus, User
+    from annotator_platform.db.session import SessionLocal
+
+    db = SessionLocal()
+    try:
+        user = db.query(User).filter(User.username == "admin").one()
+        job = Job(
+            project_id=project_id,
+            kind="predict",
+            status=JobStatus.queued,
+            created_by=user.id,
+            created_at=datetime.utcnow() - timedelta(seconds=age_seconds),
+            config_json=json.dumps(
+                {
+                    "action": "part2_segment",
+                    "stage": "part2",
+                    "scope": scope,
+                    "project_id": project_id,
+                    "model_name": "cpsam",
+                    "cells": [
+                        {
+                            "id": cell["id"],
+                            "path": cell["path"],
+                            "crop_size": cell.get("crop_size") or 256,
+                        }
+                    ],
+                }
+            ),
+        )
+        db.add(job)
+        db.commit()
+        db.refresh(job)
+        return job.id
+    finally:
+        db.close()
+
+
+def test_part2_cell_scope_falls_back_to_cpu_after_gpu_queue(client, auth_header, fixture_dir, monkeypatch):
+    monkeypatch.setenv("PIXCELL_PART2_STUB", "1")
+    os.environ["PIXCELL_PART2_STUB"] = "1"
+    project_id, cell_id = _cell(client, auth_header, fixture_dir)
+    cell = next(
+        row
+        for row in client.get(f"/api/projects/{project_id}/cell-sets", headers=auth_header).json()
+        if row["id"] == cell_id
+    )
+    original_id = _queued_part2_run(project_id, cell, scope="cell", age_seconds=11)
+    polled = client.get(f"/api/part2/runs/{original_id}", headers=auth_header)
+    assert polled.status_code == 200, polled.text
+    body = polled.json()
+    assert body["id"] != original_id
+    assert body["fallback_from"] == original_id
+    assert body["fallback_reason"] == "gpu_queue_timeout"
+    assert body["force_cpu"] is True
+
+    from annotator_platform.db.models import Job, JobStatus
+    from annotator_platform.db.session import SessionLocal
+
+    db = SessionLocal()
+    try:
+        original = db.get(Job, original_id)
+        successor = db.get(Job, body["id"])
+        assert original is not None and successor is not None
+        assert original.status == JobStatus.canceled
+        original_cfg = json.loads(original.config_json)
+        successor_cfg = json.loads(successor.config_json)
+        assert original_cfg["_cpu_fallback_to"] == successor.id
+        assert successor_cfg["force_cpu"] is True
+        assert successor_cfg["_cpu_fallback_from"] == original_id
+        assert successor_cfg["scope"] == "cell"
+    finally:
+        db.close()
+
+    again = client.get(f"/api/part2/runs/{original_id}", headers=auth_header).json()
+    assert again["id"] == body["id"]
+    status = _wait(client, auth_header, f"/api/part2/runs/{original_id}")
+    assert status["status"] == "completed", status
+    assert status["id"] == body["id"]
+    proposal = client.get(
+        f"/api/cell-sets/{cell_id}/part2/runs/{original_id}/proposal/000",
+        headers=auth_header,
+    )
+    assert proposal.status_code == 200, proposal.text
+    assert proposal.content.startswith(b"\x93NUMPY")
+    client.post(f"/api/cell-sets/{cell_id}/reopen", headers=auth_header)
+    accepted = client.post(
+        f"/api/cell-sets/{cell_id}/part2/runs/{original_id}/accept",
+        headers=auth_header,
+        json={"plane_key": "000"},
+    )
+    assert accepted.status_code == 200, accepted.text
+    db = SessionLocal()
+    try:
+        original = db.get(Job, original_id)
+        successor = db.get(Job, body["id"])
+        original_cfg = json.loads(original.config_json)
+        successor_cfg = json.loads(successor.config_json)
+        assert original_cfg.get("_cpu_fallback_to") == successor.id
+        assert (successor_cfg.get("_reviews") or {}).get(cell_id) == "accepted"
+    finally:
+        db.close()
+
+
+def test_part2_project_scope_keeps_waiting_for_gpu(client, auth_header, fixture_dir):
+    project_id, cell_id = _cell(client, auth_header, fixture_dir)
+    cell = next(
+        row
+        for row in client.get(f"/api/projects/{project_id}/cell-sets", headers=auth_header).json()
+        if row["id"] == cell_id
+    )
+    original_id = _queued_part2_run(project_id, cell, scope="project", age_seconds=11)
+    polled = client.get(f"/api/part2/runs/{original_id}", headers=auth_header)
+    assert polled.status_code == 200, polled.text
+    body = polled.json()
+    assert body["id"] == original_id
+    assert body["status"] == "queued"
+    assert "fallback_from" not in body
+    assert body.get("force_cpu") is not True
+
+    from annotator_platform.db.models import Job, JobStatus
+    from annotator_platform.db.session import SessionLocal
+
+    db = SessionLocal()
+    try:
+        original = db.get(Job, original_id)
+        assert original is not None
+        assert original.status == JobStatus.queued
+        cfg = json.loads(original.config_json)
+        assert not cfg.get("_cpu_fallback_to")
+        successors = [
+            job
+            for job in db.query(Job).filter(Job.project_id == project_id)
+            if json.loads(job.config_json or "{}").get("_cpu_fallback_from") == original_id
+        ]
+        assert successors == []
+    finally:
+        db.close()

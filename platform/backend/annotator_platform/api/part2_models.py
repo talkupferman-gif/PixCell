@@ -190,6 +190,7 @@ def proposal_mask(
     if not cell or not job:
         raise HTTPException(404)
     _project_member(db, cell.project_id, user)
+    job = part2_runs.follow_cpu_fallback(db, job)
     job = refresh_job_status(db, job)
     path = part2_runs.proposal_path(job, cell_id, plane_key)
     if not path.is_file():

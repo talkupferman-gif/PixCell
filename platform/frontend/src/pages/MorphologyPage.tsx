@@ -147,6 +147,10 @@ export default function MorphologyPage() {
         ruler.deactivate();
         setTool(key === "d" ? "draw" : "erase");
       }
+      if (!isGuest() && !busy && /^[0-5]$/.test(event.key)) {
+        event.preventDefault();
+        void setQuality(Number(event.key));
+      }
     }
   });
 
@@ -436,7 +440,7 @@ export default function MorphologyPage() {
 
           <EditorTools ruler={ruler} path={cell.meta?.planes[planeKey] && cell.path + "/" + cell.meta.planes[planeKey]}
             size={"Mask area: " + area.toLocaleString() + " px²"} editable={editable} undo={undo} redo={redo}
-            help="D draws · E erases · X toggles mask · Ctrl+click a painted pixel to delete the whole plane mask · Ctrl+Z / Ctrl+Y undo / redo. Stack History (when present) is separate from mask stroke undo."/>
+            help="D draws · E erases · X toggles mask · 0-5 sets quality · Ctrl+click a painted pixel to delete the whole plane mask · Ctrl+Z / Ctrl+Y undo / redo. Stack History (when present) is separate from mask stroke undo."/>
         </ViewerDock>
 
         <div className="cascade-main">
